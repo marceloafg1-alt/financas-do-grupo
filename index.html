@@ -2146,7 +2146,7 @@ async function lvCallKey(prov,key,system,msgs,files){
     const ms=[]; for(let i=0;i<msgs.length;i++){ const m=msgs[i], c=[{type:'text',text:m.content}];
       if(i===last&&files&&files.length) for(const f of files){ const d=await lvB64(f.blob); c.unshift(f.mime==='application/pdf'?{type:'document',source:{type:'base64',media_type:f.mime,data:d}}:{type:'image',source:{type:'base64',media_type:f.mime,data:d}}); }
       ms.push({role:m.role,content:c}); }
-    const j=await lvHttp('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:3000,temperature:0.2,system,messages:ms})});
+    const j=await lvHttp('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:3000,system,messages:ms})});
     const t=j&&j.content?j.content.map(c=>c.text||'').join(''):''; if(!t) throw new Error('Resposta vazia da Anthropic.'); return t;
   }
   throw new Error('Chave não reconhecida. Use uma chave do Gemini (AQ. ou AIza), do GPT (sk-proj-), do DeepSeek (sk-) ou do Claude (sk-ant-).');
