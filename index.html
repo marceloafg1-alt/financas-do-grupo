@@ -2106,9 +2106,9 @@ async function lvSample(){
   try{ LV_SAMPLE=(window.claude&&window.claude.use)?await withTimeout(window.claude.use('sample'),4000):null; }catch(e){ LV_SAMPLE=null; }
   return LV_SAMPLE;
 }
-const lvProv=k=>!k?null:/^sk-ant-/.test(k)?'anthropic':/^sk-/.test(k)?'deepseek':/^(AQ\.|AIza)/.test(k)?'gemini':null;
+const lvProv=k=>!k?null:/^sk-ant-/.test(k)?'anthropic':/^sk-[0-9a-f]{32}$/i.test(k)?'deepseek':/^sk-/.test(k)?'openai':/^(AQ\.|AIza)/.test(k)?'gemini':null;
 const lvN=s=>String(s==null?'':s).normalize('NFD').replace(/[\u0300-\u036f]/g,'').toLowerCase().replace(/\s+/g,' ').trim();
-const LV_NOMES={gemini:'Google Gemini',deepseek:'DeepSeek',anthropic:'Anthropic',claude:'Claude'};
+const LV_NOMES={openai:'OpenAI (GPT)',gemini:'Google Gemini',deepseek:'DeepSeek',anthropic:'Anthropic',claude:'Claude'};
 
 /* ---------- chamada aos modelos ---------- */
 async function lvHttp(url,opt){
@@ -2135,6 +2135,13 @@ async function lvCallKey(prov,key,system,msgs,files){
     const j=await lvHttp('https://api.deepseek.com/chat/completions',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+key},body:JSON.stringify({model:'deepseek-chat',temperature:0.2,response_format:{type:'json_object'},messages:[{role:'system',content:system}].concat(msgs.map(m=>({role:m.role,content:m.content})))})});
     const t=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content; if(!t) throw new Error('Resposta vazia do DeepSeek.'); return t;
   }
+  if(prov==='openai'){
+    const ms=[{role:'system',content:system}]; for(let i=0;i<msgs.length;i++){ const m=msgs[i];
+      if(i===last&&files&&files.length){ const c=[{type:'text',text:m.content}]; for(const f of files){ if(!/^image\//.test(f.mime)) throw new Error('A chave do GPT lê fotos, mas não PDF. Para PDF use uma chave do Google ou da Anthropic.'); c.push({type:'image_url',image_url:{url:'data:'+f.mime+';base64,'+await lvB64(f.blob)}}); } ms.push({role:m.role,content:c}); }
+      else ms.push({role:m.role,content:m.content}); }
+    const j=await lvHttp('https://api.openai.com/v1/chat/completions',{method:'POST',headers:{'content-type':'application/json','authorization':'Bearer '+key},body:JSON.stringify({model:'gpt-4o-mini',temperature:0.2,response_format:{type:'json_object'},messages:ms})});
+    const t=j&&j.choices&&j.choices[0]&&j.choices[0].message&&j.choices[0].message.content; if(!t) throw new Error('Resposta vazia do GPT.'); return t;
+  }
   if(prov==='anthropic'){
     const ms=[]; for(let i=0;i<msgs.length;i++){ const m=msgs[i], c=[{type:'text',text:m.content}];
       if(i===last&&files&&files.length) for(const f of files){ const d=await lvB64(f.blob); c.unshift(f.mime==='application/pdf'?{type:'document',source:{type:'base64',media_type:f.mime,data:d}}:{type:'image',source:{type:'base64',media_type:f.mime,data:d}}); }
@@ -2142,7 +2149,7 @@ async function lvCallKey(prov,key,system,msgs,files){
     const j=await lvHttp('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'content-type':'application/json','x-api-key':key,'anthropic-version':'2023-06-01','anthropic-dangerous-direct-browser-access':'true'},body:JSON.stringify({model:'claude-haiku-5-5',max_tokens:3000,temperature:0.2,system,messages:ms})});
     const t=j&&j.content?j.content.map(c=>c.text||'').join(''):''; if(!t) throw new Error('Resposta vazia da Anthropic.'); return t;
   }
-  throw new Error('Chave não reconhecida. Use uma chave que comece com AQ., AIza, sk- ou sk-ant-.');
+  throw new Error('Chave não reconhecida. Use uma chave do Gemini (AQ. ou AIza), do GPT (sk-proj-), do DeepSeek (sk-) ou do Claude (sk-ant-).');
 }
 function lvLog(o){ const u=LV.usage; u.log=(u.log||[]); u.log.unshift(Object.assign({t:Date.now()},o)); u.log.length=Math.min(u.log.length,120); lvSave(); }
 /* devolve o texto da resposta; tenta a chave principal e depois a reserva */
@@ -2496,6 +2503,19 @@ function lvSheetHTML(){
     const mk=k=>k?'chave salva ('+k.slice(0,7)+'…)':'';
     body=H`<div class="lvhd"><h3>Chaves de IA</h3><span class="lvgrow"></span><button class="lvib" data-lv="close" aria-label="Fechar">${lvi('x',22)}</button></div>
      ${lvNoClaude()?'':'<p class="lvhint">Dentro do Claude a Liv usa o próprio Claude, sem chave. As chaves abaixo servem para quando você abrir o <b>index.html</b> no navegador.</p>'}
+     <div class="lvintro"><span class="lvbolt">${lvi('bolt',22)}</span><p>Cadastre uma chave de IA, gratuita ou paga: <b>Claude</b> (começa com <b>sk-ant-</b>), <b>Gemini</b> (<b>AQ.</b> ou <b>AIza</b>), <b>GPT</b> (<b>sk-proj-</b>) ou <b>DeepSeek</b> (<b>sk-</b>, só texto e voz). A chave fica só neste aparelho.</p></div>
+     <h4 class="lvh4">Chave</h4>
+     <div class="lvcard2"><div class="lvlab2"><b>Sua chave de IA</b>${LV.keyA?'<span class="lvtag on">Salva · '+esc(LV_NOMES[lvProv(LV.keyA)]||'')+'</span>':''}</div><input class="lvin" id="lvkA" type="password" autocomplete="off" placeholder="${esc(mk(LV.keyA)||'Cole aqui a sua chave')}">
+      <button class="lvbig" data-lv="savekeys">Salvar chave</button>
+      <div class="lvrow">${LV.keyA?'<button class="lvpill" data-lv="rmkey" data-k="keyA">Remover chave</button>':''}</div></div>
+     <h4 class="lvh4">Uso da IA</h4><div class="lvcard2 lvuso">${lvUsoHTML()}</div>
+     <button class="lvrow2" data-lv="log"><span class="lvbolt">${lvi('folder',20)}</span><b>Relatório de chamadas da IA</b>${lvi('chev',18)}</button>
+     ${lvNoClaude()?'<button class="lvrow2" data-lv="cfg"><span class="lvbolt">'+lvi('key',20)+'</span><b>Chaves de IA</b>'+lvi('chev',18)+'</button>':''}
+     <button class="lvrow2" data-lv="novaconv"><span class="lvbolt">${lvi('plus2',20)}</span><b>Começar uma conversa nova com a Liv</b>${lvi('chev',18)}</button>`;
+  } else if(s==='keys'){
+    const mk=k=>k?'chave salva ('+k.slice(0,7)+'…)':'';
+    body=H`<div class="lvhd"><h3>Chaves de IA</h3><span class="lvgrow"></span><button class="lvib" data-lv="close" aria-label="Fechar">${lvi('x',22)}</button></div>
+     ${lvNoClaude()?'':'<p class="lvhint">Dentro do Claude a Liv usa o próprio Claude, sem chave. As chaves abaixo servem para quando você abrir o <b>index.html</b> no navegador.</p>'}
      <div class="lvintro"><span class="lvbolt">${lvi('bolt',22)}</span><p>Cole a chave gratuita do Google AI Studio (começa com <b>AQ.</b> ou <b>AIza</b>) ou uma chave do DeepSeek (começa com <b>sk-</b>, só texto e voz). Se quiser, adicione uma chave reserva do Google ou da Anthropic (<b>sk-ant-</b>) para troca automática quando o limite gratuito oscilar. As chaves ficam só neste aparelho.</p></div>
      <h4 class="lvh4">Chaves</h4>
      <div class="lvcard2"><div class="lvlab2"><b>Chave principal</b><span class="lvtag">Grátis</span>${LV.keyA?'<span class="lvtag on">Salva</span>':''}</div><input class="lvin" id="lvkA" type="password" autocomplete="off" placeholder="${esc(mk(LV.keyA)||'AQ… / AIza… / sk-…')}">
@@ -2591,7 +2611,7 @@ function bindLv(r){
       case 'adj': LV[d.k]=Math.max(3,Math.min(30,LV[d.k]+ +d.d)); lvSave(); lvDrawS(); break;
       case 'teste': vzSay('Oi! Eu sou a Liv, a sua assistente.'); break;
       case 'novaconv': lvNovaConversa(); LU.res=null; LU.exec=null; toast('Conversa nova.'); break;
-      case 'savekeys': { const a1=($('#lvkA')||{}).value.trim(), b1=($('#lvkB')||{}).value.trim(), mg=($('#lvmg')||{}).value.trim(); if(a1){ if(!lvProv(a1)){ toast('Chave principal não reconhecida.'); break; } LV.keyA=a1; } if(b1){ if(!lvProv(b1)){ toast('Chave reserva não reconhecida.'); break; } LV.keyB=b1; } if(mg) LV.modelG=mg; lvSave(); toast('Chaves salvas neste aparelho.'); lvDrawS(); break; }
+      case 'savekeys': { const a1=($('#lvkA')||{}).value.trim(); if(!a1){ toast('Cole a chave para salvar.'); break; } if(!lvProv(a1)){ toast('Chave não reconhecida. Confira se copiou inteira.'); break; } LV.keyA=a1; LV.keyB=''; lvSave(); toast('Chave salva neste aparelho.'); lvDrawS(); break; }
       case 'rmkey': LV[d.k]=''; lvSave(); lvDrawS(); break;
       case 'tema': { let c='auto'; try{ c=localStorage.getItem('fg_theme')||'auto'; }catch(e){} const n={auto:'dark',dark:'light',light:'auto'}[c]; applyTheme(n); toast('Tema: '+({auto:'automático',dark:'escuro',light:'claro'}[n])); break; }
     }
