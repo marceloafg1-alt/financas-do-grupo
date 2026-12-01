@@ -151,6 +151,18 @@ service cloud.firestore {
         && data.updatedBy is string && data.updatedBy == request.auth.uid;
     }
 
+    function isValidGroupDevice(data, deviceId) {
+      return data.keys().hasAll(['token', 'uid', 'updatedAt'])
+        && data.keys().hasOnly(['token', 'uid', 'platform', 'hora', 'dias', 'atrasadas', 'updatedAt'])
+        && data.token is string && data.token.size() >= 10 && data.token.size() <= 600
+        && data.uid is string && data.uid == request.auth.uid && isValidId(data.uid)
+        && (!('platform' in data) || (data.platform is string && data.platform.size() <= 40))
+        && (!('hora' in data) || (data.hora is string && data.hora.size() <= 10))
+        && (!('dias' in data) || (data.dias is number && data.dias >= 0 && data.dias <= 30))
+        && (!('atrasadas' in data) || data.atrasadas is bool)
+        && data.updatedAt is timestamp && data.updatedAt == request.time;
+    }
+
     // ===== Connectivity check document =====
     match /test/connection {
       allow get: if isSignedIn();
@@ -275,6 +287,14 @@ service cloud.firestore {
       allow get: if isValidId(ledgerId) && isActiveMember();
       allow create, update: if isAdmin() && isValidId(ledgerId) && isValidGroupLedger(incoming());
       allow delete: if isAdmin() && isValidId(ledgerId);
+    }
+
+    match /group_devices/{deviceId} {
+      allow get: if isValidId(deviceId) && isActiveMember();
+      allow create, update: if isVerifiedUser() && isValidId(deviceId)
+        && isValidGroupDevice(incoming(), deviceId);
+      allow delete: if isVerifiedUser() && isValidId(deviceId)
+        && (resource.data.uid == request.auth.uid || isAdmin());
     }
   }
 }

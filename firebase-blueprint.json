@@ -221,6 +221,45 @@
         }
       },
       "required": ["memberUids", "inviteIds", "updatedAt", "updatedBy"]
+    },
+    "GroupDevice": {
+      "title": "GroupDevice",
+      "description": "FCM device tokens for push notifications when app is closed.",
+      "type": "object",
+      "properties": {
+        "token": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 600
+        },
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "platform": {
+          "type": "string",
+          "maxLength": 40
+        },
+        "hora": {
+          "type": "string",
+          "maxLength": 10
+        },
+        "dias": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 30
+        },
+        "atrasadas": {
+          "type": "boolean"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["token", "uid", "updatedAt"]
     }
   },
   "firestore": {
@@ -251,6 +290,10 @@
     "/group_ledgers/{ledgerId}": {
       "schema": { "$ref": "#/entities/GroupLedger" },
       "description": "Shared monthly delta documents keyed by chg_<empresa>_<ano>_<mes>."
+    },
+    "/group_devices/{deviceId}": {
+      "schema": { "$ref": "#/entities/GroupDevice" },
+      "description": "FCM device tokens for receiving push notifications when the app is closed."
     }
   }
 }

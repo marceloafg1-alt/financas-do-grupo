@@ -582,6 +582,7 @@ try {
     {
       arrayRemove,
       arrayUnion,
+      deleteDoc,
       doc,
       getDoc,
       getDocFromServer,
@@ -595,10 +596,12 @@ try {
       updateDoc,
       writeBatch,
     },
+    msgModule,
   ] = await Promise.all([
     import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
     import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js'),
     import('https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js'),
+    import('https://www.gstatic.com/firebasejs/13.4.0/firebase-messaging.js').catch(() => null),
   ]);
 
   const firebaseConfig = {
@@ -635,6 +638,64 @@ try {
     db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
   }
   const auth = getAuth(app);
+
+  let messaging = null;
+  if (msgModule && typeof msgModule.isSupported === 'function') {
+    msgModule.isSupported().then((supported) => {
+      if (supported) {
+        try {
+          messaging = msgModule.getMessaging(app);
+        } catch (e) {
+          console.warn('FCM Messaging init:', e);
+        }
+      }
+    }).catch(() => {});
+  }
+
+  window.fgRegisterPushDevice = async function (vapidKeyCustom) {
+    if (!messaging || !msgModule || !auth.currentUser) return { ok: false, error: 'no_auth_or_messaging' };
+    try {
+      const perm = await Notification.requestPermission();
+      if (perm !== 'granted') return { ok: false, error: 'permission_denied' };
+      const swReg = ('serviceWorker' in navigator) ? (await navigator.serviceWorker.ready) : null;
+      if (!swReg) return { ok: false, error: 'no_service_worker' };
+      const vKey = vapidKeyCustom || localStorage.getItem('fg_vapid_key') || undefined;
+      let token = null;
+      try {
+        token = await msgModule.getToken(messaging, { serviceWorkerRegistration: swReg, vapidKey: vKey });
+      } catch (tokenErr) {
+        return { ok: false, error: tokenErr.code || tokenErr.message || 'token_error' };
+      }
+      if (token) {
+        const fgcLb = (typeof FGC !== 'undefined' && FGC.lb) ? FGC.lb : {};
+        await setDoc(doc(db, 'group_devices', devId), {
+          token,
+          uid: auth.currentUser.uid,
+          platform: /iphone|ipad|ipod/i.test(navigator.userAgent) ? 'ios' : (/android/i.test(navigator.userAgent) ? 'android' : 'desktop'),
+          hora: String(fgcLb.hora || '09:00'),
+          dias: Number(fgcLb.dias || 0),
+          atrasadas: Boolean(fgcLb.atrasadas),
+          updatedAt: serverTimestamp(),
+        });
+        localStorage.setItem('fg_device_id', devId);
+        return { ok: true, token, devId };
+      }
+    } catch (err) {
+      console.warn('fgRegisterPushDevice error:', err);
+      return { ok: false, error: err.message };
+    }
+    return { ok: false, error: 'unknown' };
+  };
+
+  window.fgUnregisterPushDevice = async function () {
+    const devId = localStorage.getItem('fg_device_id');
+    if (devId && db) {
+      try {
+        await deleteDoc(doc(db, 'group_devices', devId));
+      } catch (_) {}
+      localStorage.removeItem('fg_device_id');
+    }
+  };
 
   setPersistence(auth, browserLocalPersistence).catch((err) => {
     console.warn('Auth persistence warning:', err);
@@ -1052,6 +1113,9 @@ try {
   }
 
   async function logout() {
+    if (window.fgUnregisterPushDevice) {
+      try { await window.fgUnregisterPushDevice(); } catch (_) {}
+    }
     await signOut(auth);
     emitAuth({ ready: true, user: null, member: null, accessState: 'signed_out' });
   }
@@ -4386,11 +4450,25 @@ async function fgcNotify(titulo,corpo,forcar){
   }catch(e){ if(forcar) toast('Não foi possível mostrar a notificação.'); return false; }
 }
 async function fgcPush(){
-  if(FGC.lb.push){ FGC.lb.push=false; fgcSave(); render(); return; }
+  if(FGC.lb.push){
+    FGC.lb.push=false;
+    fgcSave();
+    if(window.fgUnregisterPushDevice) window.fgUnregisterPushDevice();
+    render();
+    return;
+  }
   if(!('Notification' in window)){ toast('Este navegador não tem notificações. No iPhone, instale o app na Tela de Início.'); return; }
   let p=Notification.permission; if(p==='default') p=await Notification.requestPermission();
   if(p!=='granted'){ toast('Permissão negada. Libere as notificações nas configurações do navegador.'); render(); return; }
-  FGC.lb.push=true; fgcSave(); render(); fgcCheck(); toast('Notificações ligadas.');
+  FGC.lb.push=true; fgcSave(); render(); fgcCheck();
+  if(window.fgRegisterPushDevice){
+    window.fgRegisterPushDevice().then(res=>{
+      if(res&&res.ok) toast('Notificações ativas neste aparelho!');
+      else toast('Notificações ligadas.');
+    }).catch(()=>toast('Notificações ligadas.'));
+  }else{
+    toast('Notificações ligadas.');
+  }
 }
 function fgcCheck(){
   if(!FGC.lb.push||!('Notification' in window)||Notification.permission!=='granted') return;
@@ -4448,7 +4526,7 @@ function vConfig(){
    +'<div class="cfgfld"><label for="cfghora">Horário do aviso</label><input id="cfghora" class="inp" type="time" data-cfg="hora" value="'+esc(FGC.lb.hora)+'"></div>'
    +'<div class="cfgfld"><label>Incluir lembretes atrasados</label>'+sw(FGC.lb.atrasadas,'atrasadas')+'</div>'
    +'<div class="actions" style="margin-top:6px"><button class="btn sm" data-act="cfgtest">Enviar notificação de teste</button><button class="btn sm" data-act="tab" data-v="lembretes">Abrir lembretes</button></div>'
-   +'<p class="sub" style="margin-top:10px">Os avisos chegam quando o app está aberto ou instalado na Tela de Início e o aparelho o mantém ativo. Para alertas com o app totalmente fechado seria preciso um servidor de push, que este app ainda não tem.</p></div>';
+   +'<p class="sub" style="margin-top:10px">Com as notificações ativadas e o Cloud Functions no Firebase, os avisos de novos lançamentos e lembretes diários chegam mesmo com o aplicativo fechado.</p></div>';
 }
 
 /* ===== navegação: voltar/avançar (botão voltar do Android e deslizar o dedo) ===== */
