@@ -557,7 +557,7 @@ input[type=file].inp{padding:8px 10px;font-size:13.5px}
 </style>
 </head>
 <body>
-<header class="top"><div class="logo" data-ic="chart" data-s="22" data-w="2"></div><div><h1>Grupo Liv</h1><h1 class="pg"><span id="pgname"></span><span class="dot local" id="syncdot"></span><span id="synctxt" hidden></span></h1></div><div class="sp"></div><button class="ibtn bellb" data-act="bell" aria-label="Notificações" data-ic="bell" data-s="20"></button><button class="ibtn" data-act="tab" data-v="config" aria-label="Configurações" data-ic="gear" data-s="20"></button></header>
+<header class="top"><button type="button" class="logo" data-act="users" aria-label="Usuários e perfis" data-ic="chart" data-s="22" data-w="2"></button><div><h1>Grupo Liv</h1><h1 class="pg"><span id="pgname"></span><span class="dot local" id="syncdot"></span><span id="synctxt" hidden></span></h1></div><div class="sp"></div><button class="ibtn bellb" data-act="bell" aria-label="Notificações" data-ic="bell" data-s="20"></button><button class="ibtn" data-act="tab" data-v="config" aria-label="Configurações" data-ic="gear" data-s="20"></button></header>
 <main id="view"></main>
 <nav class="tabs"></nav>
 <script>/*! ExcelJS 19-10-2023 */
@@ -1124,7 +1124,7 @@ let DBC=null, SYNC='local'; const LSK='fingrupo_v1'; let writeQ=Promise.resolve(
 function setSync(s,txt){ SYNC=s; const d=$('#syncdot'), t=$('#synctxt'); if(!d) return;
   d.className='dot '+({db:'',local:'local',offline:'local',error:'err',saving:'sav'}[s]||''); t.textContent=txt||({db:'Salvo na nuvem',local:'Salvo neste aparelho',error:'Erro ao salvar na nuvem',saving:'Salvando…',offline:'Sem conexão: salvo no aparelho, será enviado ao conectar'}[s]); }
 function lsSave(){ try{ localStorage.setItem(LSK,JSON.stringify({CH:CH,CFG:CFG})); }catch(e){} }
-function fixCfg(){ CFG.bankMap=CFG.bankMap||{}; CFG.saldoInicial=CFG.saldoInicial||{}; CFG.catMap=CFG.catMap||{}; CFG.wiped=!!CFG.wiped; }
+function fixCfg(){ CFG.bankMap=CFG.bankMap||{}; CFG.saldoInicial=CFG.saldoInicial||{}; CFG.catMap=CFG.catMap||{}; CFG.wiped=!!CFG.wiped; CFG.users=Array.isArray(CFG.users)?CFG.users:[]; }
 function lsLoad(){ try{ const j=JSON.parse(localStorage.getItem(LSK)||'null'); return j; }catch(e){ return null; } }
 function withTimeout(p,ms){ return Promise.race([p,new Promise(r=>setTimeout(()=>r(null),ms))]); }
 async function initStore(){
@@ -1176,7 +1176,7 @@ function flushPend(){
         pd.k=pd.k.filter(x=>x!==k); pendSave(pd);
         i++; if(total>6) setSync('saving','Salvando '+i+'/'+total+'…');
       }
-      if(pd.cfg){ await tmo(DBC.doc('cfg').set(JSON.parse(JSON.stringify({bankMap:CFG.bankMap,saldoInicial:CFG.saldoInicial,catMap:CFG.catMap,wiped:CFG.wiped}))),20000); pd.cfg=false; pendSave(pd); }
+      if(pd.cfg){ await tmo(DBC.doc('cfg').set(JSON.parse(JSON.stringify({bankMap:CFG.bankMap,saldoInicial:CFG.saldoInicial,catMap:CFG.catMap,wiped:CFG.wiped,users:CFG.users||[]}))),20000); pd.cfg=false; pendSave(pd); }
       setSync('db');
     }catch(e){ setSync(navigator.onLine===false||String(e&&e.message)==='timeout'?'offline':'error'); }
   });
@@ -1817,12 +1817,12 @@ async function exportPdfDividas(){
   await pdfFinish(d,'DIVIDAS_ENTRE_EMPRESAS.pdf');
 }
 async function exportBackup(){
-  await saveFile('backup-financas-do-grupo.json',new Blob([JSON.stringify({versao:1,gerado:new Date().toISOString(),CH:CH,CFG:CFG,LB:LB})],{type:'application/json'}));
+  await saveFile('backup-financas-do-grupo.json',new Blob([JSON.stringify({versao:1,gerado:new Date().toISOString(),CH:CH,CFG:Object.assign({},CFG,{users:undefined}),LB:LB})],{type:'application/json'}));
 }
 async function restoreBackup(file){
   try{ const j=JSON.parse(await file.text()); if(!j||!j.CH) throw 0;
     for(const id in CH.add) touched.add(CH.add[id].k0); for(const id in CH.edit) touched.add(originKey(id)); for(const id in CH.del) touched.add(originKey(id));
-    CH={add:j.CH.add||{},edit:j.CH.edit||{},del:j.CH.del||{}}; CFG=Object.assign({bankMap:{},saldoInicial:{},catMap:{}},j.CFG||{}); fixCfg(); cfgDirty=true;
+    CH={add:j.CH.add||{},edit:j.CH.edit||{},del:j.CH.del||{}}; { const _u=CFG.users; CFG=Object.assign({bankMap:{},saldoInicial:{},catMap:{}},j.CFG||{}); CFG.users=_u; } fixCfg(); cfgDirty=true;
     for(const id in CH.add) touched.add(CH.add[id].k0); for(const id in CH.edit) touched.add(originKey(id)); for(const id in CH.del) touched.add(originKey(id));
     if(j.LB&&Array.isArray(j.LB.tarefas)){ LB=lbMigrar(j.LB); lbPersist(); }
     KNOWN=null; await commit(); toast('Backup restaurado.');
@@ -1830,7 +1830,7 @@ async function restoreBackup(file){
 }
 async function resetAll(){
   for(const id in CH.add) touched.add(CH.add[id].k0); for(const id in CH.edit) touched.add(originKey(id)); for(const id in CH.del) touched.add(originKey(id));
-  CH={add:{},edit:{},del:{}}; CFG={bankMap:{},saldoInicial:{},catMap:{},wiped:false}; cfgDirty=true; KNOWN=null; await commit(); toast('Voltou aos dados originais.');
+  CH={add:{},edit:{},del:{}}; CFG={bankMap:{},saldoInicial:{},catMap:{},wiped:false,users:CFG.users||[]}; cfgDirty=true; KNOWN=null; await commit(); toast('Voltou aos dados originais.');
 }
 
 /* ===== EXPORTAR O MÊS NO MODELO "DESPESAS" ===== */
@@ -3344,5 +3344,143 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
  document.addEventListener('input',function(e){ if(isDl(e.target)) show(e.target); });
  document.addEventListener('focusout',function(e){ if(isDl(e.target)) setTimeout(function(){ if(document.activeElement!==cur) closeP(); },180); });
  window.addEventListener('scroll',function(e){ if(pn&&!(pn.contains(e.target))) closeP(); },true);
-})();</script></body>
+})();</script><style id="fu-css">
+.logo{border:0;padding:0;cursor:pointer;position:relative;font:inherit}
+.logo[data-u]::after{content:attr(data-u);position:absolute;right:-5px;bottom:-5px;min-width:19px;height:19px;border-radius:10px;background:var(--spark,#D8F25B);color:#111;font:700 11px/19px system-ui,sans-serif;text-align:center;box-shadow:0 0 0 2px var(--bg)}
+.logo[data-u][data-r="operador"]::after{background:#A8D4FF}
+.fu-ro .tabs [data-v="lancar"],.fu-ro [data-act="set"][data-k="dd"]:not([data-v="exp"]){display:none!important}
+.fu-ro [data-act="launchHere"],.fu-ro [data-act="edit"],.fu-ro [data-act="lbnew"],.fu-ro [data-act="lvia"],.fu-ro [data-act="dask"],.fu-ro [data-act="xmodel"]{display:none!important}
+.fu-bg{position:fixed;inset:0;z-index:300;background:rgba(10,12,16,.55);display:flex;align-items:flex-end;justify-content:center}
+.fu-bg.lock{background:var(--bg,#EEEDE8);align-items:center}
+.fu-sh{background:var(--card,#fff);color:var(--ink,#111);width:100%;max-width:520px;max-height:92vh;overflow:auto;border-radius:24px 24px 0 0;padding:20px 18px calc(22px + env(safe-area-inset-bottom,0px));box-sizing:border-box}
+.fu-bg.lock .fu-sh{border-radius:24px;max-width:420px;margin:16px;box-shadow:0 8px 40px rgba(0,0,0,.15)}
+.fu-sh h3{margin:0 0 4px;font-size:20px}.fu-sh h4{margin:18px 0 8px;font-size:13px;letter-spacing:.06em;text-transform:uppercase;opacity:.6}
+.fu-sh p{margin:4px 0 12px;opacity:.75;font-size:14px;line-height:1.4}
+.fu-sh label{display:block;font-size:13px;font-weight:600;margin:12px 0 4px}
+.fu-sh input,.fu-sh select{width:100%;box-sizing:border-box;padding:12px 14px;border-radius:14px;border:1.5px solid rgba(128,128,128,.35);background:transparent;color:inherit;font:inherit;font-size:16px}
+.fu-b{display:inline-block;border:0;border-radius:14px;padding:12px 16px;font:600 15px system-ui,sans-serif;cursor:pointer;background:rgba(128,128,128,.18);color:inherit;margin:8px 8px 0 0}
+.fu-b.pri{background:var(--ink,#111);color:var(--bg,#fff)}.fu-b.dg{color:#C0392B}.fu-b.sm{padding:8px 12px;font-size:13px;margin-top:0}
+.fu-row{display:flex;align-items:center;gap:10px;padding:12px;border-radius:16px;background:rgba(128,128,128,.1);margin-bottom:8px}
+.fu-row .n{flex:1;min-width:0}.fu-row b{display:block}.fu-row small{opacity:.65}
+.fu-av{width:38px;height:38px;border-radius:13px;background:var(--spark,#D8F25B);color:#111;display:grid;place-items:center;font-weight:700;flex:none}
+.fu-err{color:#C0392B;font-size:14px;min-height:20px;margin-top:8px}
+.fu-hd{display:flex;align-items:center;gap:10px}.fu-hd h3{flex:1}
+</style>
+<script>
+/* ===== Multiusuário: perfis Administrador e Operador ===== */
+(function(){
+  'use strict';
+  const SK='fg_sess_v1', ROLES={admin:'Administrador',operador:'Operador'};
+  const ES=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const U={ view:null, err:'', bypass:false, edit:null };
+  const users=()=>{ CFG.users=CFG.users||[]; return CFG.users; };
+  const sess=()=>{ try{ return JSON.parse(localStorage.getItem(SK))||null; }catch(e){ return null; } };
+  const setSess=id=>{ try{ if(id) localStorage.setItem(SK,JSON.stringify({id:id})); else localStorage.removeItem(SK); }catch(e){} };
+  const me=()=>{ const s=sess(); return s?users().find(u=>u.id===s.id)||null:null; };
+  const has=()=>users().length>0;
+  const role=()=>has()?(me()?me().role:null):'admin';
+  const isRO=()=>role()==='operador';
+  const locked=()=>has()&&!me();
+  window.FU={role,isRO,me};
+  function cyrb(s){ let h1=0xdeadbeef,h2=0x41c6ce57; for(let i=0;i<s.length;i++){ const c=s.charCodeAt(i); h1=Math.imul(h1^c,2654435761); h2=Math.imul(h2^c,1597334677); } h1=Math.imul(h1^(h1>>>16),2246822507)^Math.imul(h2^(h2>>>13),3266489909); h2=Math.imul(h2^(h2>>>16),2246822507)^Math.imul(h1^(h1>>>13),3266489909); return (4294967296*(2097151&h2)+(h1>>>0)).toString(16); }
+  async function hash(pw,salt){ const t=salt+':'+pw; try{ if(window.crypto&&crypto.subtle){ const b=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(t)); return 's2:'+Array.from(new Uint8Array(b)).map(x=>x.toString(16).padStart(2,'0')).join(''); } }catch(e){} return 'f1:'+cyrb(t); }
+  const salt=()=>Array.from(crypto.getRandomValues?crypto.getRandomValues(new Uint8Array(8)):[1,2,3,4,5,6,7,8].map(()=>Math.random()*255|0)).map(x=>x.toString(16).padStart(2,'0')).join('');
+  async function check(u,pw){ return (await hash(pw,u.salt))===u.h; }
+  async function save(){ U.bypass=true; try{ cfgDirty=true; await persist(); }finally{ U.bypass=false; } }
+  const newId=()=>'p'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);
+  const ini=n=>(String(n||'?').trim().charAt(0)||'?').toUpperCase();
+
+  /* --- bloqueios de escrita para o perfil Operador --- */
+  const RO_ACT=new Set(['edit','launchHere','fsave','fcopy','fdivfirst','ftipo','ftoggle','dpay','dreopen','dsel','dselall','dask','impgo','impmode','reset','xmodel','lbchk','lbnew','lbedit','lbsave','lbdel','lvia','dtog','dclr']);
+  const RO_LV=new Set(['ask','runsel','savekeys','rmkey','discard']);
+  function deny(){ if(typeof toast==='function') toast('Perfil Operador: somente leitura e exportação.'); }
+  document.addEventListener('click',ev=>{
+    if(!isRO()) return; const t=ev.target;
+    const el=t.closest&&t.closest('[data-act],[data-lv],[data-dua]'); if(!el) return;
+    const a=el.dataset.act, l=el.dataset.lv, du=el.dataset.dua;
+    const block=(a&&(RO_ACT.has(a)||((a==='tab'||a==='go')&&el.dataset.v==='lancar')))||(l&&RO_LV.has(l))||(a==='set'&&el.dataset.k==='dd'&&el.dataset.v!=='exp');
+    if(block){ ev.preventDefault(); ev.stopPropagation(); ev.stopImmediatePropagation(); deny(); }
+  },true);
+  function guardForm(ev){
+    if(!isRO()) return; const t=ev.target, ds=(t&&t.dataset)||{};
+    if(ds.f||ds.fv||ds.bank!==undefined||ds.si!==undefined||ds.lbf||t.id==='impfile'||t.id==='bkfile'||t.id==='impano'||t.id==='impemp'||(t.closest&&t.closest('.sheetbg [id^="ed_"]'))){
+      ev.stopPropagation(); ev.stopImmediatePropagation(); if(ev.type==='change'){ deny(); try{ render(); }catch(e){} }
+    }
+  }
+  ['input','change'].forEach(n=>document.addEventListener(n,guardForm,true));
+  /* rede de segurança: nenhuma gravação passa pelo Operador */
+  const wrap=(name)=>{ try{ const f=window[name]; if(typeof f!=='function') return; window[name]=function(){ if(isRO()&&!U.bypass){ deny(); return name==='persist'||name==='commit'||name==='lbPersist'?Promise.resolve():undefined; } return f.apply(this,arguments); }; }catch(e){} };
+  ['newEntry','editEntry','removeEntry','persist','lbPersist','resetAll','restoreBackup','commitImport','saveForm'].forEach(wrap);
+
+  /* --- interface --- */
+  function root(){ let r=document.getElementById('fu-root'); if(!r){ r=document.createElement('div'); r.id='fu-root'; document.body.appendChild(r); r.addEventListener('click',onClick); r.addEventListener('keydown',ev=>{ if(ev.key==='Enter'&&ev.target.tagName==='INPUT'){ const b=r.querySelector('[data-fu="go"]'); if(b) b.click(); } }); } return r; }
+  const val=id=>{ const e=document.getElementById(id); return e?e.value:''; };
+  const rowU=u=>'<div class="fu-row"><span class="fu-av">'+ES(ini(u.nome))+'</span><span class="n"><b>'+ES(u.nome)+(me()&&me().id===u.id?' (você)':'')+'</b><small>'+ROLES[u.role]+'</small></span><button class="fu-b sm" data-fu="edit" data-id="'+u.id+'">Editar</button></div>';
+  function form(u){ const nw=!u; return '<h4>'+(nw?'Novo usuário':'Editar usuário')+'</h4><label>Nome</label><input id="fu-n" autocomplete="off" value="'+ES(u?u.nome:'')+'"><label>Perfil</label><select id="fu-r"><option value="admin"'+(u&&u.role==='admin'?' selected':'')+'>Administrador (acesso total)</option><option value="operador"'+(!u||u.role==='operador'?' selected':'')+'>Operador (somente leitura e exportar)</option></select><label>'+(nw?'Senha':'Nova senha (deixe em branco para manter)')+'</label><input id="fu-p" type="password" autocomplete="new-password"><div class="fu-err">'+ES(U.err)+'</div><button class="fu-b pri" data-fu="saveu" data-id="'+(u?u.id:'')+'">Salvar</button><button class="fu-b" data-fu="cancel">Cancelar</button>'+(u&&me()&&me().id!==u.id?'<button class="fu-b dg" data-fu="del" data-id="'+u.id+'">Excluir</button>':''); }
+  function draw(){
+    const r=root(), m=me();
+    if(!has()){
+      if(!U.view){ r.innerHTML=''; return; }
+      r.innerHTML='<div class="fu-bg" data-fu="bg"><div class="fu-sh"><div class="fu-hd"><h3>Ativar perfis de acesso</h3><button class="fu-b sm" data-fu="close">Fechar</button></div><p>Hoje qualquer pessoa com o app abre tudo. Crie o primeiro Administrador para ativar o login. Depois, você cria Operadores (somente leitura e exportação).</p><label>Nome do administrador</label><input id="fu-n" autocomplete="off"><label>Senha</label><input id="fu-p" type="password" autocomplete="new-password"><label>Repita a senha</label><input id="fu-p2" type="password" autocomplete="new-password"><div class="fu-err">'+ES(U.err)+'</div><button class="fu-b pri" data-fu="first">Criar administrador e ativar</button></div></div>';
+      return;
+    }
+    if(!m){
+      const opts=users().map(u=>'<option value="'+u.id+'"'+(U.last===u.id?' selected':'')+'>'+ES(u.nome)+' · '+ROLES[u.role]+'</option>').join('');
+      r.innerHTML='<div class="fu-bg lock"><div class="fu-sh"><h3>Grupo Liv</h3><p>Entre para continuar.</p><label>Usuário</label><select id="fu-u">'+opts+'</select><label>Senha</label><input id="fu-p" type="password" autocomplete="current-password"><div class="fu-err">'+ES(U.err)+'</div><button class="fu-b pri" data-fu="go">Entrar</button></div></div>';
+      return;
+    }
+    if(!U.view){ r.innerHTML=''; return; }
+    let body;
+    if(U.view==='form') body=form(U.edit?users().find(u=>u.id===U.edit):null);
+    else if(U.view==='pw') body='<h4>Alterar minha senha</h4><label>Senha atual</label><input id="fu-p0" type="password" autocomplete="current-password"><label>Nova senha</label><input id="fu-p" type="password" autocomplete="new-password"><div class="fu-err">'+ES(U.err)+'</div><button class="fu-b pri" data-fu="savepw">Salvar</button><button class="fu-b" data-fu="cancel">Cancelar</button>';
+    else body='<div class="fu-row"><span class="fu-av">'+ES(ini(m.nome))+'</span><span class="n"><b>'+ES(m.nome)+'</b><small>'+ROLES[m.role]+(m.role==='operador'?' · somente leitura e exportação':' · acesso total')+'</small></span></div><button class="fu-b" data-fu="pw">Alterar minha senha</button><button class="fu-b" data-fu="logout">Sair (logoff)</button><button class="fu-b" data-fu="switch">Trocar de usuário</button>'+(m.role==='admin'?'<h4>Usuários</h4>'+users().map(rowU).join('')+'<button class="fu-b pri" data-fu="new">+ Novo usuário</button>':'');
+    r.innerHTML='<div class="fu-bg" data-fu="bg"><div class="fu-sh"><div class="fu-hd"><h3>Perfis e acesso</h3><button class="fu-b sm" data-fu="close">Fechar</button></div>'+body+'</div></div>';
+  }
+  function open(v){ U.view=v||'home'; U.err=''; U.edit=null; draw(); }
+  function closeV(){ U.view=null; U.err=''; U.edit=null; draw(); }
+  const fail=m=>{ U.err=m; draw(); };
+  const lastAdmins=ex=>users().filter(u=>u.role==='admin'&&u.id!==ex).length;
+  async function onClick(ev){
+    const el=ev.target.closest('[data-fu]'); if(!el) return; const a=el.dataset.fu, id=el.dataset.id;
+    if(a==='bg'){ if(ev.target===el&&!locked()) closeV(); return; }
+    if(a==='close'||a==='cancel'){ if(a==='cancel'&&U.view!=='home'&&has()){ open('home'); } else closeV(); return; }
+    if(a==='first'){ const n=val('fu-n').trim(), p=val('fu-p'); if(!n) return fail('Informe o nome.'); if(p.length<4) return fail('A senha precisa ter pelo menos 4 caracteres.'); if(p!==val('fu-p2')) return fail('As senhas não conferem.');
+      const s=salt(), u={id:newId(),nome:n,role:'admin',salt:s,h:await hash(p,s),criado:Date.now()}; users().push(u); setSess(u.id); await save(); U.view='home'; U.err=''; draw(); applyUI(); try{ toast('Perfis ativados. Você entrou como '+n+'.'); }catch(e){} return; }
+    if(a==='go'){ const u=users().find(x=>x.id===val('fu-u')); if(!u) return fail('Usuário não encontrado.'); U.last=u.id; if(!(await check(u,val('fu-p')))) return fail('Senha incorreta.'); setSess(u.id); U.err=''; U.view=null; draw(); applyUI(); try{ render(true); }catch(e){} return; }
+    if(a==='logout'||a==='switch'){ setSess(null); U.view=null; U.err=''; draw(); applyUI(); try{ render(true); }catch(e){} return; }
+    if(a==='pw'){ U.view='pw'; U.err=''; return draw(); }
+    if(a==='savepw'){ const m=me(); if(!(await check(m,val('fu-p0')))) return fail('Senha atual incorreta.'); const p=val('fu-p'); if(p.length<4) return fail('A nova senha precisa ter pelo menos 4 caracteres.'); m.salt=salt(); m.h=await hash(p,m.salt); await save(); open('home'); try{ toast('Senha alterada.'); }catch(e){} return; }
+    if(me()&&me().role!=='admin') return;
+    if(a==='new'){ U.view='form'; U.edit=null; U.err=''; return draw(); }
+    if(a==='edit'){ U.view='form'; U.edit=id; U.err=''; return draw(); }
+    if(a==='saveu'){ const n=val('fu-n').trim(), r=val('fu-r'), p=val('fu-p'); if(!n) return fail('Informe o nome.');
+      if(users().some(x=>x.id!==id&&x.nome.toLowerCase()===n.toLowerCase())) return fail('Já existe um usuário com esse nome.');
+      let u=id?users().find(x=>x.id===id):null;
+      if(!u){ if(p.length<4) return fail('A senha precisa ter pelo menos 4 caracteres.'); u={id:newId(),nome:n,role:r,salt:salt(),h:'',criado:Date.now()}; u.h=await hash(p,u.salt); users().push(u); }
+      else { if(u.role==='admin'&&r!=='admin'&&!lastAdmins(u.id)) return fail('Precisa existir pelo menos um administrador.'); u.nome=n; u.role=r; if(p){ if(p.length<4) return fail('A senha precisa ter pelo menos 4 caracteres.'); u.salt=salt(); u.h=await hash(p,u.salt); } }
+      await save(); open('home'); applyUI(); try{ render(); }catch(e){} return; }
+    if(a==='del'){ const u=users().find(x=>x.id===id); if(!u) return; if(me()&&me().id===id) return fail('Você não pode excluir o próprio usuário.'); if(u.role==='admin'&&!lastAdmins(id)) return fail('Precisa existir pelo menos um administrador.');
+      if(!el.dataset.armed){ el.dataset.armed='1'; el.textContent='Toque de novo para excluir'; return; }
+      CFG.users=users().filter(x=>x.id!==id); await save(); open('home'); return; }
+  }
+  document.addEventListener('click',ev=>{ const el=ev.target.closest&&ev.target.closest('[data-act="users"]'); if(!el) return; ev.preventDefault(); ev.stopPropagation(); if(!has()) open('first'); else if(locked()) draw(); else open('home'); },true);
+
+  function applyUI(){
+    const m=me(), lg=document.querySelector('header.top .logo');
+    if(lg){ lg.dataset.act='users'; lg.setAttribute('aria-label',m?('Perfil: '+m.nome+' ('+ROLES[m.role]+')'):'Usuários e perfis'); if(m){ lg.dataset.u=ini(m.nome); lg.dataset.r=m.role; } else { delete lg.dataset.u; delete lg.dataset.r; } }
+    document.documentElement.classList.toggle('fu-ro',isRO());
+    document.body.classList.toggle('fu-ro',isRO());
+    /* sessão de usuário removido ou bloqueio ativo */
+    const s=sess(); if(s&&has()&&!me()) setSess(null);
+    if(locked()||U.view) draw(); else { const r=document.getElementById('fu-root'); if(r&&r.innerHTML) r.innerHTML=''; }
+    if(isRO()&&typeof S!=='undefined'&&S.tab==='lancar'){ S.tab='painel'; }
+  }
+  const _render=window.render;
+  window.render=function(){ if(isRO()&&typeof S!=='undefined'){ if(S.tab==='lancar') S.tab='painel'; S.dd='exp'; } const r=_render.apply(this,arguments); try{ applyUI(); }catch(e){} return r; };
+  const _fix=window.fixCfg; if(typeof _fix==='function') window.fixCfg=function(){ _fix(); CFG.users=Array.isArray(CFG.users)?CFG.users:[]; };
+  window.addEventListener('load',()=>setTimeout(applyUI,50));
+  if(document.readyState!=='loading') setTimeout(applyUI,0); else document.addEventListener('DOMContentLoaded',()=>setTimeout(applyUI,0));
+})();
+</script>
+</body>
 </html>
