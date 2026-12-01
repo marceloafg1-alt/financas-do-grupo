@@ -4359,11 +4359,12 @@ function fgcNav(){
 function fgcAlerts(){
   const n=new Date(), hoje=new Date(n.getFullYear(),n.getMonth(),n.getDate()), d=new Date(n.getFullYear(),n.getMonth(),1);
   if(d<LB_INICIO) return [];
-  const adv=+FGC.lb.dias||0, out=[];
+  const adv=+FGC.lb.dias||0, out=[], hh=String(FGC.lb.hora||'09:00').split(':').map(Number), hm=(hh[0]||0)*60+(hh[1]||0), agora=n.getHours()*60+n.getMinutes();
   LB.tarefas.forEach(t=>{
     if((LB.feitos[lbMk(d)]||{})[t.id]) return;
     const v=lbVenc(t,d), dif=Math.round((new Date(d.getFullYear(),d.getMonth(),v)-hoje)/864e5);
     if(dif<0&&!FGC.lb.atrasadas) return; if(dif>adv) return;
+    if(dif===adv&&adv>0&&agora<hm) return;   /* o aviso de antecedência só começa no horário escolhido */
     const k=dif<0?'late':dif===0?'today':'soon';
     out.push({t,dif,k,tag:dif<0?'Atrasada '+(-dif)+'d':dif===0?'Hoje':'Em '+dif+'d',txt:'Vence dia '+v+' · '+LB_GRUPOS[t.grupo]});
   });
@@ -4395,7 +4396,7 @@ function fgcCheck(){
   if(!FGC.lb.push||!('Notification' in window)||Notification.permission!=='granted') return;
   const n=new Date(), [h,m]=String(FGC.lb.hora||'09:00').split(':').map(Number);
   if(n.getHours()*60+n.getMinutes()<(h||0)*60+(m||0)) return;
-  let sent={}; const dk=n.toISOString().slice(0,10); try{ sent=JSON.parse(localStorage.getItem('fg_nf_sent'))||{}; }catch(e){}
+  let sent={}; const dk=n.getFullYear()+'-'+(n.getMonth()+1)+'-'+n.getDate(); try{ sent=JSON.parse(localStorage.getItem('fg_nf_sent'))||{}; }catch(e){}
   if(sent.d!==dk) sent={d:dk,ids:[]};
   const novos=fgcAlerts().filter(x=>sent.ids.indexOf(x.t.id)<0); if(!novos.length) return;
   novos.forEach(x=>sent.ids.push(x.t.id)); try{ localStorage.setItem('fg_nf_sent',JSON.stringify(sent)); }catch(e){}
