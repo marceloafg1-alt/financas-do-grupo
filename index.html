@@ -1662,7 +1662,7 @@ async function exportExcel(){
   anos.forEach(a=>{ for(let m=1;m<=12;m++) if(emps.some(p=>monthEntries(p,a,m).length)) per.push({a:a,m:m}); });
   if(!per.length){ toast('Não há lançamentos para exportar neste filtro.'); return; }
   emps=emps.filter(p=>per.some(q=>monthEntries(p,q.a,q.m).length));
-  const wb=new ExcelJS.Workbook(); wb.creator='Finanças do Grupo'; wb.created=new Date();
+  const wb=new ExcelJS.Workbook(); wb.creator='Grupo Liv'; wb.created=new Date();
   per.reverse().forEach(q=>writeMonthSheet(wb,monthModel(emps,q.a,q.m)));
   const buf=await wb.xlsx.writeBuffer(), nm=(grupo?'PORTO_FELIZ_CERQUILHO_ITAPETININGA':slug(x.emp).toUpperCase())+'_'+(x.ano==='Todos'?'TODOS':x.ano);
   await saveFile('CONTABILIDADE_'+nm+'.xlsx',new Blob([buf],{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'}));
@@ -1672,7 +1672,7 @@ async function exportDebtsXlsx(){
   if(!window.ExcelJS){ toast('A biblioteca de planilhas não carregou. Verifique a conexão e recarregue.'); return; }
   const f=dFilter(), list=debtList(f).sort((a,b)=>ym(a.e.ano,a.e.mes)-ym(b.e.ano,b.e.mes)||a.e.o-b.e.o);
   if(!list.length){ toast('Não há dívidas neste filtro.'); return; }
-  const wb=new ExcelJS.Workbook(); wb.creator='Finanças do Grupo';
+  const wb=new ExcelJS.Workbook(); wb.creator='Grupo Liv';
   const border={top:{style:'thin',color:{argb:XLINE}},left:{style:'thin',color:{argb:XLINE}},bottom:{style:'thin',color:{argb:XLINE}},right:{style:'thin',color:{argb:XLINE}}};
   const hd=(ws,r,vals)=>vals.forEach((v,i)=>{ const c=ws.getCell(r,i+1); c.value=v; c.font={name:'Arial',size:10,bold:true,color:{argb:'FFFFFFFF'}}; c.fill={type:'pattern',pattern:'solid',fgColor:{argb:XBLUE}}; c.border=border; c.alignment={horizontal:'center',vertical:'middle',wrapText:true}; });
   const cell=(ws,r,c,v,o)=>{ const x=ws.getCell(r,c); if(v!==null) x.value=v; x.border=border; x.font=Object.assign({name:'Arial',size:10},o||{}); return x; };
@@ -1716,7 +1716,7 @@ function pdfNew(title,sub,landscape){
 }
 function pdfFinish(d,filename){
   const n=d.internal.getNumberOfPages(), W=d.internal.pageSize.getWidth(), Hh=d.internal.pageSize.getHeight(), now=new Date().toLocaleDateString('pt-BR');
-  for(let i=1;i<=n;i++){ d.setPage(i); d.setFontSize(8); d.setTextColor(120,130,150); d.text('Finanças do Grupo · gerado em '+now,32,Hh-18); d.text('Página '+i+' de '+n,W-32,Hh-18,{align:'right'}); }
+  for(let i=1;i<=n;i++){ d.setPage(i); d.setFontSize(8); d.setTextColor(120,130,150); d.text('Grupo Liv · gerado em '+now,32,Hh-18); d.text('Página '+i+' de '+n,W-32,Hh-18,{align:'right'}); }
   return saveFile(filename,d.output('blob'));
 }
 function pdfHead(d,y,txt){ if(y>d.internal.pageSize.getHeight()-110){ d.addPage(); y=44; } d.setFont('helvetica','bold'); d.setFontSize(12); d.setTextColor(11,83,148); d.text(txt,32,y); d.setTextColor(20,20,40); return y+8; }
@@ -1871,7 +1871,7 @@ function openModelo(){
 async function exportModelo(items,emp,ano,mes){
   if(!window.ExcelJS){ toast('A biblioteca de planilhas não carregou. Verifique a conexão e recarregue.'); return; }
   const NF='_-"R$"\\ * #,##0.00_-;\\-"R$"\\ * #,##0.00_-;_-"R$"\\ * "-"??_-;_-@_-';
-  const wb=new ExcelJS.Workbook(); wb.creator='Finanças do Grupo';
+  const wb=new ExcelJS.Workbook(); wb.creator='Grupo Liv';
   const ws=wb.addWorksheet('Despesas',{views:[{state:'frozen',ySplit:1}]});
   [29.6,14.5,18,36,13.9,10].forEach((w,i)=>{ ws.getColumn(i+1).width=w; });
   ['Tipo de Despesa','Data de Emissão','Data de Vencimento','Descrição','Valor','Pago?'].forEach((h,i)=>{ ws.getCell(1,i+1).value=h; });
@@ -2325,7 +2325,7 @@ function lvSystem(canal){
   const n=lvNow(), hoje=new Date(), dias=['domingo','segunda-feira','terça-feira','quarta-feira','quinta-feira','sexta-feira','sábado'];
   const lemb=qLembretes({mes:LBU.mes.getMonth()+1,ano:LBU.mes.getFullYear()});
   const anos=years();
-  return `Você é a Liv, a assistente do aplicativo "Finanças do Grupo" (despesas, entradas, dívidas entre empresas e lembretes mensais de um grupo de escolas). Fale português do Brasil, de forma curta e simpática. Você faz pelo usuário TUDO o que ele faz manualmente no aplicativo.
+  return `Você é a Liv, a assistente do aplicativo "Grupo Liv" (despesas, entradas, dívidas entre empresas e lembretes mensais de um grupo de escolas). Fale português do Brasil, de forma curta e simpática. Você faz pelo usuário TUDO o que ele faz manualmente no aplicativo.
 Responda SEMPRE com um único objeto JSON, sem texto fora dele, neste formato:
 {"fala":"resposta curta","consultas":[{"ferramenta":"...","args":{...}}],"acoes":[{"ferramenta":"...","args":{...}}],"tabela":{"colunas":["..."],"linhas":[["..."]]}}
 - "fala": o que será mostrado${canal==='voz'?' e LIDO EM VOZ ALTA: no máximo 2 frases curtas, sem tabelas, sem listas, sem símbolos; diga valores por extenso natural, como "mil e duzentos reais"':' na tela (até umas 6 linhas; pode usar quebras de linha)'}.
@@ -3006,7 +3006,7 @@ document.addEventListener('click',async ev=>{
     case 'cfgnavreset': FGC.nav=FGC_NAV0.slice(); fgcSave(); fgcNav(); render(); break;
     case 'cfgtgl': if(d.k==='push') await fgcPush(); else { FGC.lb[d.k]=!FGC.lb[d.k]; fgcSave(); fgcAfter(); render(); } break;
     case 'cfgopen': lvRoot(); lvOpen(d.v); break;
-    case 'cfgtest': await fgcNotify('Finanças do Grupo','As notificações dos lembretes estão funcionando.',true); break;
+    case 'cfgtest': await fgcNotify('Grupo Liv','As notificações dos lembretes estão funcionando.',true); break;
     case 'bell': lvRoot(); lvOpen('notif'); break;
     case 'tab': case 'go': S.tab=d.v; render(true); break;
     case 'set': S[d.k]=d.n?+d.v:d.v; if(d.k==='d_sub') S.d_limit=120; render(); break;
