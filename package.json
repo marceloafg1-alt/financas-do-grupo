@@ -4,12 +4,19 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "dev": "node server.js",
-    "start": "node server.js",
-    "build": "node --check server.js",
-    "lint": "node --check server.js"
+    "dev": "npm run build && node server.js",
+    "start": "npm run build && node server.js",
+    "build": "esbuild src/firebase-client.ts --bundle --minify --format=iife --outfile=firebase-client.js && tsc --noEmit",
+    "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {
-    "express": "^4.21.2"
+    "@eslint/js": "^10.0.1",
+    "@firebase/eslint-plugin-security-rules": "^0.0.2",
+    "esbuild": "^0.28.2",
+    "eslint": "^10.16.0",
+    "express": "^4.21.2",
+    "firebase": "^13.4.0",
+    "globals": "^17.15.0",
+    "typescript": "^7.0.2"
   }
 }

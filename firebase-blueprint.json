@@ -1,0 +1,256 @@
+{
+  "entities": {
+    "Member": {
+      "title": "Member",
+      "description": "Authorized application user membership and RBAC role (no PII).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the member."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name shown in the user switcher."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "operador"],
+          "description": "Access role: admin (full read/write) or operador (read-only and export)."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["active", "disabled"],
+          "description": "Whether the member currently has access."
+        },
+        "inviteId": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128,
+          "description": "Invite document ID used to register this member, or empty for bootstrapped admin."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the membership was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the membership was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "role", "status", "inviteId", "createdAt", "updatedAt"]
+    },
+    "MemberPrivate": {
+      "title": "MemberPrivate",
+      "description": "Private PII for a member (email address).",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "email": {
+          "type": "string",
+          "minLength": 3,
+          "maxLength": 160
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "email", "updatedAt"]
+    },
+    "Invite": {
+      "title": "Invite",
+      "description": "Single-use invite link record for adding a new Admin or Operador.",
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80
+        },
+        "email": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin", "operador"]
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "accepted", "revoked"]
+        },
+        "createdBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "acceptedBy": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 128
+        },
+        "acceptedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["name", "email", "role", "status", "createdBy", "createdAt"]
+    },
+    "GroupSettings": {
+      "title": "GroupSettings",
+      "description": "Shared Grupo Liv financial configuration and ledger index.",
+      "type": "object",
+      "properties": {
+        "bankMap": {
+          "type": "object"
+        },
+        "saldoInicial": {
+          "type": "object"
+        },
+        "catMap": {
+          "type": "object"
+        },
+        "wiped": {
+          "type": "boolean"
+        },
+        "ledgerKeys": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["bankMap", "saldoInicial", "catMap", "wiped", "ledgerKeys", "updatedAt", "updatedBy"]
+    },
+    "GroupReminders": {
+      "title": "GroupReminders",
+      "description": "Shared Grupo Liv monthly reminder tasks and completion state.",
+      "type": "object",
+      "properties": {
+        "v": {
+          "type": "number"
+        },
+        "tarefas": {
+          "type": "array"
+        },
+        "feitos": {
+          "type": "object"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["v", "tarefas", "feitos", "updatedAt", "updatedBy"]
+    },
+    "GroupLedger": {
+      "title": "GroupLedger",
+      "description": "Shared monthly ledger delta document (additions, edits, deletions) for a company/year/month.",
+      "type": "object",
+      "properties": {
+        "add": {
+          "type": "array"
+        },
+        "edit": {
+          "type": "object"
+        },
+        "del": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["add", "edit", "del", "updatedAt", "updatedBy"]
+    },
+    "AdminRoster": {
+      "title": "AdminRoster",
+      "description": "Admin-only index of member UIDs and invite IDs to avoid collection list queries.",
+      "type": "object",
+      "properties": {
+        "memberUids": {
+          "type": "array"
+        },
+        "inviteIds": {
+          "type": "array"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedBy": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128
+        }
+      },
+      "required": ["memberUids", "inviteIds", "updatedAt", "updatedBy"]
+    }
+  },
+  "firestore": {
+    "/members/{userId}": {
+      "schema": { "$ref": "#/entities/Member" },
+      "description": "Authorized member documents storing role and status without PII."
+    },
+    "/members/{userId}/private/info": {
+      "schema": { "$ref": "#/entities/MemberPrivate" },
+      "description": "Private PII subcollection containing member email."
+    },
+    "/invites/{inviteId}": {
+      "schema": { "$ref": "#/entities/Invite" },
+      "description": "Single-use invite tokens for onboarding new admins and operators."
+    },
+    "/group_admin/{docId}": {
+      "schema": { "$ref": "#/entities/AdminRoster" },
+      "description": "Admin-only roster document (doc ID: roster) listing member UIDs and invite IDs."
+    },
+    "/group_settings/{settingId}": {
+      "schema": { "$ref": "#/entities/GroupSettings" },
+      "description": "Shared Grupo Liv configuration (doc ID: main)."
+    },
+    "/group_reminders/{reminderId}": {
+      "schema": { "$ref": "#/entities/GroupReminders" },
+      "description": "Shared Grupo Liv reminders and completion flags (doc ID: main)."
+    },
+    "/group_ledgers/{ledgerId}": {
+      "schema": { "$ref": "#/entities/GroupLedger" },
+      "description": "Shared monthly delta documents keyed by chg_<empresa>_<ano>_<mes>."
+    }
+  }
+}
