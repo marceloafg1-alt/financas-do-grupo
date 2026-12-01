@@ -2,7 +2,8 @@
 <html lang="pt-BR">
 <head>
 <meta charset="utf-8">
-<meta name="theme-color" content="#00213F">
+<meta name="theme-color" content="#EEECE7">
+<meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Grupo Liv</title>
 <link rel="manifest" href="manifest.webmanifest">
@@ -3082,7 +3083,7 @@ function fgcSave(){ try{ localStorage.setItem(FGC_KEY,JSON.stringify(FGC)); }cat
 function fgcBar(){ try{
   const cs=getComputedStyle(document.documentElement), hx=v=>{ v=(v||'').trim(); if(/^#[0-9a-f]{3}$/i.test(v)) v='#'+v[1]+v[1]+v[2]+v[2]+v[3]+v[3]; const m=/^#([0-9a-f]{6})$/i.exec(v); return m?[0,2,4].map(i=>parseInt(m[1].substr(i,2),16)):null; };
   const bg=hx(cs.getPropertyValue('--bg')), sp=hx(cs.getPropertyValue('--spark')); if(!bg) return;
-  let c=bg;
+  let c=bg; if(document.documentElement.hasAttribute('data-accent')&&sp) c=bg.map((b,i)=>Math.round(b*.7+sp[i]*.3));
   const col='#'+c.map(n=>('0'+n.toString(16)).slice(-2)).join('');
   let m=document.querySelector('meta[name="theme-color"]'); if(!m){ m=document.createElement('meta'); m.name='theme-color'; document.head.appendChild(m); }
   m.setAttribute('content',col);
