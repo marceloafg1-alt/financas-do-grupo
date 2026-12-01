@@ -555,7 +555,942 @@ input[type=file].inp{padding:8px 10px;font-size:13.5px}
 .top .ibtn{background:transparent;color:var(--ink);box-shadow:inset 0 0 0 2px var(--spark)}
 .top h1.pg{display:flex;align-items:center;gap:8px;margin-top:2px}.top h1.pg .dot{margin-top:2px}
 </style>
-<script src="firebase-client.js"></script>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js">
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js">
+<script type="module" id="fg-firebase-bundle">
+try {
+  const [
+    { initializeApp },
+    {
+      browserLocalPersistence,
+      createUserWithEmailAndPassword,
+      EmailAuthProvider,
+      getAuth,
+      GoogleAuthProvider,
+      onAuthStateChanged,
+      reauthenticateWithCredential,
+      sendEmailVerification,
+      sendPasswordResetEmail,
+      setPersistence,
+      signInWithEmailAndPassword,
+      signInWithPopup,
+      signOut,
+      updatePassword,
+      updateProfile,
+    },
+    {
+      arrayRemove,
+      arrayUnion,
+      doc,
+      getDoc,
+      getDocFromServer,
+      getFirestore,
+      onSnapshot,
+      serverTimestamp,
+      setDoc,
+      updateDoc,
+      writeBatch,
+    },
+  ] = await Promise.all([
+    import('https://www.gstatic.com/firebasejs/13.4.0/firebase-app.js'),
+    import('https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js'),
+    import('https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js'),
+  ]);
+
+  const firebaseConfig = {
+    projectId: 'gen-lang-client-0695224324',
+    appId: '1:98675133499:web:c14f15ece153bef338201e',
+    apiKey: 'AIzaSyCK1-r9MLQAc-nuK33NeiPWTQMcbaU1wxE',
+    authDomain: 'gen-lang-client-0695224324.firebaseapp.com',
+    firestoreDatabaseId: 'ai-studio-grupoliv-3ca82059-ff21-4f2c-84e1-bab46a09b0e5',
+    storageBucket: 'gen-lang-client-0695224324.firebasestorage.app',
+    messagingSenderId: '98675133499',
+  };
+
+  const BOOTSTRAPPED_ADMIN_EMAIL = 'marcelo.afg1@gmail.com';
+  const ID_REGEX = /^[a-zA-Z0-9_-]{1,128}$/;
+
+  const OperationType = {
+    CREATE: 'create',
+    UPDATE: 'update',
+    DELETE: 'delete',
+    LIST: 'list',
+    GET: 'get',
+    WRITE: 'write',
+  };
+
+  const app = initializeApp(firebaseConfig);
+  const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
+  const auth = getAuth(app);
+
+  setPersistence(auth, browserLocalPersistence).catch((err) => {
+    console.warn('Auth persistence warning:', err);
+  });
+
+  async function testConnection() {
+    try {
+      await getDocFromServer(doc(db, 'test', 'connection'));
+    } catch (error) {
+      if (error instanceof Error && error.message.includes('the client is offline')) {
+        console.error('Please check your Firebase configuration.');
+      }
+    }
+  }
+  void testConnection();
+
+  function handleFirestoreError(error, operationType, path) {
+    const errInfo = {
+      error: error instanceof Error ? error.message : String(error),
+      authInfo: {
+        userId: auth.currentUser?.uid ?? null,
+        email: auth.currentUser?.email ?? null,
+        emailVerified: auth.currentUser?.emailVerified ?? null,
+        isAnonymous: auth.currentUser?.isAnonymous ?? null,
+        tenantId: auth.currentUser?.tenantId ?? null,
+        providerInfo:
+          auth.currentUser?.providerData?.map((provider) => ({
+            providerId: provider.providerId,
+            email: provider.email,
+          })) || [],
+      },
+      operationType,
+      path,
+    };
+    console.error('Firestore Error: ', JSON.stringify(errInfo));
+    throw new Error(JSON.stringify(errInfo));
+  }
+
+  function assertValidId(id, label) {
+    if (!ID_REGEX.test(id)) throw new Error(`ID inválido para ${label}: ${id}`);
+  }
+
+  function clampString(value, maxLen, fallback = '') {
+    const s = String(value ?? fallback).trim();
+    return s.length > maxLen ? s.slice(0, maxLen) : s;
+  }
+
+  function generateId(prefix) {
+    const bytes = new Uint8Array(12);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) {
+      crypto.getRandomValues(bytes);
+    } else {
+      for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256);
+    }
+    return prefix + Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+  }
+
+  function serializeUser(user) {
+    if (!user) return null;
+    const providers = user.providerData.map((p) => p.providerId);
+    return {
+      uid: user.uid,
+      email: (user.email || '').toLowerCase(),
+      emailVerified: user.emailVerified,
+      displayName: user.displayName || (user.email ? user.email.split('@')[0] : 'Usuário'),
+      hasPasswordProvider: providers.includes('password'),
+      hasGoogleProvider: providers.includes('google.com'),
+    };
+  }
+
+  let cachedLedgerKeys = [];
+
+  async function ensureAdminInRoster(uid) {
+    const rosterRef = doc(db, 'group_admin', 'roster');
+    try {
+      const snap = await getDoc(rosterRef);
+      if (!snap.exists()) {
+        await setDoc(rosterRef, {
+          memberUids: [uid],
+          inviteIds: [],
+          updatedAt: serverTimestamp(),
+          updatedBy: uid,
+        });
+      } else {
+        const data = snap.data();
+        const memberUids = Array.isArray(data.memberUids) ? data.memberUids : [];
+        if (!memberUids.includes(uid)) {
+          await updateDoc(rosterRef, {
+            memberUids: arrayUnion(uid),
+            updatedAt: serverTimestamp(),
+            updatedBy: uid,
+          });
+        }
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, 'group_admin/roster');
+    }
+  }
+
+  async function ensureBootstrappedMember(user) {
+    const uid = user.uid;
+    assertValidId(uid, 'uid');
+    const memberPath = `members/${uid}`;
+    const privatePath = `members/${uid}/private/info`;
+    const emailLower = (user.email || '').toLowerCase();
+
+    let snap;
+    try {
+      snap = await getDoc(doc(db, 'members', uid));
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const isOfflineErr = !navigator.onLine || msg.includes('offline') || msg.includes('unavailable');
+      if (isOfflineErr) {
+        try {
+          const cached = JSON.parse(localStorage.getItem(`fg_member_${uid}`) || 'null');
+          if (cached && cached.uid === uid) return cached;
+        } catch {}
+      }
+      handleFirestoreError(err, OperationType.GET, memberPath);
+    }
+
+    if (snap.exists()) {
+      const data = snap.data();
+      let email = emailLower;
+      try {
+        const privSnap = await getDoc(doc(db, 'members', uid, 'private', 'info'));
+        if (privSnap.exists() && typeof privSnap.data().email === 'string') {
+          email = privSnap.data().email;
+        } else if (emailLower && user.emailVerified) {
+          await setDoc(doc(db, 'members', uid, 'private', 'info'), {
+            uid,
+            email: emailLower,
+            updatedAt: serverTimestamp(),
+          });
+        }
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : String(err);
+        if (navigator.onLine && !msg.includes('offline')) {
+          handleFirestoreError(err, OperationType.GET, privatePath);
+        }
+      }
+      if (data.role === 'admin' && data.status === 'active') {
+        void ensureAdminInRoster(uid);
+      }
+      const resolved = { ...data, email };
+      try {
+        localStorage.setItem(`fg_member_${uid}`, JSON.stringify(resolved));
+      } catch {}
+      return resolved;
+    }
+
+    if (user.emailVerified && emailLower === BOOTSTRAPPED_ADMIN_EMAIL) {
+      const displayName = clampString(user.displayName || 'Marcelo', 80, 'Administrador');
+      const batch = writeBatch(db);
+      batch.set(doc(db, 'members', uid), {
+        uid,
+        displayName,
+        role: 'admin',
+        status: 'active',
+        inviteId: '',
+        createdAt: serverTimestamp(),
+        updatedAt: serverTimestamp(),
+      });
+      batch.set(doc(db, 'members', uid, 'private', 'info'), {
+        uid,
+        email: emailLower,
+        updatedAt: serverTimestamp(),
+      });
+      try {
+        await batch.commit();
+      } catch (err) {
+        handleFirestoreError(err, OperationType.CREATE, memberPath);
+      }
+      await ensureAdminInRoster(uid);
+      return {
+        uid,
+        displayName,
+        role: 'admin',
+        status: 'active',
+        inviteId: '',
+        email: emailLower,
+      };
+    }
+
+    return null;
+  }
+
+  let currentSnapshot = { ready: false, user: null, member: null, accessState: 'loading' };
+  const authListeners = new Set();
+
+  function emitAuth(snap) {
+    currentSnapshot = snap;
+    authListeners.forEach((cb) => {
+      try { cb(snap); } catch (e) { console.error('Auth listener callback error:', e); }
+    });
+  }
+
+  async function refreshMembershipState(user) {
+    if (!user) {
+      const snap = { ready: true, user: null, member: null, accessState: 'signed_out' };
+      emitAuth(snap);
+      return snap;
+    }
+    const serialized = serializeUser(user);
+    if (!user.emailVerified) {
+      const snap = { ready: true, user: serialized, member: null, accessState: 'unverified_email' };
+      emitAuth(snap);
+      return snap;
+    }
+    const member = await Promise.race([
+      ensureBootstrappedMember(user),
+      new Promise((_, reject) =>
+        setTimeout(() => reject(new Error('Tempo esgotado ao verificar permissões no Firebase.')), 8000),
+      ),
+    ]);
+    if (!member) {
+      const snap = { ready: true, user: serialized, member: null, accessState: 'no_membership' };
+      emitAuth(snap);
+      return snap;
+    }
+    if (member.status !== 'active') {
+      const snap = { ready: true, user: serialized, member, accessState: 'disabled' };
+      emitAuth(snap);
+      return snap;
+    }
+    const snap = { ready: true, user: serialized, member, accessState: 'active' };
+    emitAuth(snap);
+    return snap;
+  }
+
+  onAuthStateChanged(
+    auth,
+    (user) => {
+      void refreshMembershipState(user).catch((err) => {
+        console.error('Failed to refresh membership state:', err);
+        emitAuth({
+          ready: true,
+          user: serializeUser(user),
+          member: null,
+          accessState: 'error',
+          errorMessage: err instanceof Error ? err.message : String(err),
+        });
+      });
+    },
+    (err) => {
+      console.error('Firebase Auth error:', err);
+      emitAuth({
+        ready: true,
+        user: null,
+        member: null,
+        accessState: 'error',
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    },
+  );
+
+  async function loginGoogle() {
+    const provider = new GoogleAuthProvider();
+    provider.setCustomParameters({ prompt: 'select_account' });
+    const cred = await signInWithPopup(auth, provider);
+    return refreshMembershipState(cred.user);
+  }
+
+  async function loginEmail(email, password) {
+    const cred = await signInWithEmailAndPassword(auth, email.trim(), password);
+    return refreshMembershipState(cred.user);
+  }
+
+  async function registerEmail(email, password, displayName) {
+    const cred = await createUserWithEmailAndPassword(auth, email.trim(), password);
+    const cleanName = clampString(displayName, 80, email.split('@')[0]);
+    if (cleanName) await updateProfile(cred.user, { displayName: cleanName });
+    await sendEmailVerification(cred.user);
+    return refreshMembershipState(cred.user);
+  }
+
+  async function resendVerification() {
+    if (!auth.currentUser) throw new Error('Nenhum usuário conectado.');
+    await sendEmailVerification(auth.currentUser);
+  }
+
+  async function reloadUser() {
+    if (!auth.currentUser) return refreshMembershipState(null);
+    await auth.currentUser.reload();
+    await auth.currentUser.getIdToken(true);
+    return refreshMembershipState(auth.currentUser);
+  }
+
+  async function resetPassword(email) {
+    await sendPasswordResetEmail(auth, email.trim());
+  }
+
+  async function changePassword(currentPassword, newPassword) {
+    const user = auth.currentUser;
+    if (!user || !user.email) throw new Error('Usuário não autenticado.');
+    const credential = EmailAuthProvider.credential(user.email, currentPassword);
+    await reauthenticateWithCredential(user, credential);
+    await updatePassword(user, newPassword);
+  }
+
+  async function logout() {
+    await signOut(auth);
+    emitAuth({ ready: true, user: null, member: null, accessState: 'signed_out' });
+  }
+
+  async function getInvite(inviteId) {
+    assertValidId(inviteId, 'convite');
+    try {
+      const snap = await getDoc(doc(db, 'invites', inviteId));
+      if (!snap.exists()) return null;
+      return { id: snap.id, ...snap.data() };
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, `invites/${inviteId}`);
+    }
+  }
+
+  async function acceptInvite(inviteId, customName) {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Faça login para aceitar o convite.');
+    if (!user.emailVerified) throw new Error('Confirme seu e-mail antes de aceitar o convite.');
+    assertValidId(inviteId, 'convite');
+
+    const existingMember = await ensureBootstrappedMember(user);
+    if (existingMember && existingMember.status === 'active') {
+      return refreshMembershipState(user);
+    }
+
+    const invite = await getInvite(inviteId);
+    if (!invite) throw new Error('Convite não encontrado.');
+    if (invite.status !== 'pending') {
+      throw new Error(
+        invite.status === 'accepted'
+          ? 'Este link de convite já foi utilizado.'
+          : 'Este link de convite foi cancelado.',
+      );
+    }
+
+    const userEmailLower = (user.email || '').toLowerCase();
+    if (invite.email && invite.email.toLowerCase() !== userEmailLower) {
+      throw new Error(`Este convite é exclusivo para o e-mail ${invite.email}.`);
+    }
+
+    const displayName = clampString(
+      customName || invite.name || user.displayName || userEmailLower.split('@')[0],
+      80,
+      'Usuário',
+    );
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'members', user.uid), {
+      uid: user.uid,
+      displayName,
+      role: invite.role,
+      status: 'active',
+      inviteId,
+      createdAt: serverTimestamp(),
+      updatedAt: serverTimestamp(),
+    });
+    batch.set(doc(db, 'members', user.uid, 'private', 'info'), {
+      uid: user.uid,
+      email: userEmailLower,
+      updatedAt: serverTimestamp(),
+    });
+    batch.update(doc(db, 'invites', inviteId), {
+      status: 'accepted',
+      acceptedBy: user.uid,
+      acceptedAt: serverTimestamp(),
+    });
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.WRITE, `invites/${inviteId}`);
+    }
+    return refreshMembershipState(user);
+  }
+
+  async function createInvite(input) {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Usuário não autenticado.');
+    const cleanName = clampString(input.name, 80);
+    if (!cleanName) throw new Error('Informe o nome do usuário.');
+    const cleanEmail = clampString((input.email || '').toLowerCase(), 160);
+    const role = input.role === 'admin' ? 'admin' : 'operador';
+
+    const inviteId = generateId('inv_');
+    const rosterRef = doc(db, 'group_admin', 'roster');
+    let memberUids = [user.uid];
+    let inviteIds = [];
+
+    try {
+      const rosterSnap = await getDoc(rosterRef);
+      if (rosterSnap.exists()) {
+        const d = rosterSnap.data();
+        memberUids = Array.isArray(d.memberUids) ? [...d.memberUids] : [user.uid];
+        inviteIds = Array.isArray(d.inviteIds) ? [...d.inviteIds] : [];
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, 'group_admin/roster');
+    }
+
+    if (!memberUids.includes(user.uid)) memberUids.push(user.uid);
+    if (!inviteIds.includes(inviteId)) inviteIds.push(inviteId);
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'invites', inviteId), {
+      name: cleanName,
+      email: cleanEmail,
+      role,
+      status: 'pending',
+      createdBy: user.uid,
+      createdAt: serverTimestamp(),
+    });
+    batch.set(rosterRef, {
+      memberUids: memberUids.slice(0, 200),
+      inviteIds: inviteIds.slice(-500),
+      updatedAt: serverTimestamp(),
+      updatedBy: user.uid,
+    });
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.CREATE, `invites/${inviteId}`);
+    }
+
+    const baseUrl = `${window.location.origin}${window.location.pathname}`;
+    const link = `${baseUrl}?convite=${encodeURIComponent(inviteId)}`;
+    return {
+      invite: { id: inviteId, name: cleanName, email: cleanEmail, role, status: 'pending', createdBy: user.uid },
+      link,
+    };
+  }
+
+  async function listAdminData() {
+    const user = auth.currentUser;
+    if (!user) return { members: [], invites: [] };
+    const rosterRef = doc(db, 'group_admin', 'roster');
+    let memberUids = [user.uid];
+    let inviteIds = [];
+
+    try {
+      const rosterSnap = await getDoc(rosterRef);
+      if (rosterSnap.exists()) {
+        const d = rosterSnap.data();
+        memberUids = Array.isArray(d.memberUids) ? [...d.memberUids] : [user.uid];
+        inviteIds = Array.isArray(d.inviteIds) ? [...d.inviteIds] : [];
+      }
+    } catch (err) {
+      handleFirestoreError(err, OperationType.GET, 'group_admin/roster');
+    }
+
+    if (!memberUids.includes(user.uid)) memberUids.push(user.uid);
+
+    const invites = [];
+    let rosterNeedsSync = false;
+
+    await Promise.all(
+      inviteIds.map(async (id) => {
+        if (!ID_REGEX.test(id)) return;
+        try {
+          const snap = await getDoc(doc(db, 'invites', id));
+          if (snap.exists()) {
+            const inv = { id: snap.id, ...snap.data() };
+            invites.push(inv);
+            if (inv.status === 'accepted' && inv.acceptedBy && !memberUids.includes(inv.acceptedBy)) {
+              memberUids.push(inv.acceptedBy);
+              rosterNeedsSync = true;
+            }
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, `invites/${id}`);
+        }
+      }),
+    );
+
+    if (rosterNeedsSync) {
+      try {
+        await setDoc(rosterRef, {
+          memberUids: memberUids.slice(0, 200),
+          inviteIds: inviteIds.slice(-500),
+          updatedAt: serverTimestamp(),
+          updatedBy: user.uid,
+        });
+      } catch (err) {
+        handleFirestoreError(err, OperationType.UPDATE, 'group_admin/roster');
+      }
+    }
+
+    const members = [];
+    await Promise.all(
+      memberUids.map(async (uid) => {
+        if (!ID_REGEX.test(uid)) return;
+        try {
+          const mSnap = await getDoc(doc(db, 'members', uid));
+          if (!mSnap.exists()) return;
+          const m = mSnap.data();
+          let email = '';
+          try {
+            const pSnap = await getDoc(doc(db, 'members', uid, 'private', 'info'));
+            if (pSnap.exists() && typeof pSnap.data().email === 'string') {
+              email = pSnap.data().email;
+            }
+          } catch (err) {
+            handleFirestoreError(err, OperationType.GET, `members/${uid}/private/info`);
+          }
+          members.push({ ...m, email });
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, `members/${uid}`);
+        }
+      }),
+    );
+
+    members.sort((a, b) => a.displayName.localeCompare(b.displayName, 'pt-BR'));
+    const order = { pending: 0, accepted: 1, revoked: 2 };
+    invites.sort((a, b) => (order[a.status] ?? 9) - (order[b.status] ?? 9));
+    return { members, invites };
+  }
+
+  async function revokeInvite(inviteId) {
+    assertValidId(inviteId, 'convite');
+    try {
+      await updateDoc(doc(db, 'invites', inviteId), { status: 'revoked' });
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `invites/${inviteId}`);
+    }
+  }
+
+  async function deleteInvite(inviteId) {
+    assertValidId(inviteId, 'convite');
+    const user = auth.currentUser;
+    if (!user) throw new Error('Usuário não autenticado.');
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'invites', inviteId));
+    batch.update(doc(db, 'group_admin', 'roster'), {
+      inviteIds: arrayRemove(inviteId),
+      updatedAt: serverTimestamp(),
+      updatedBy: user.uid,
+    });
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `invites/${inviteId}`);
+    }
+  }
+
+  async function updateMember(uid, patch) {
+    assertValidId(uid, 'uid');
+    const updatePayload = { updatedAt: serverTimestamp() };
+    if (patch.displayName !== undefined) {
+      updatePayload.displayName = clampString(patch.displayName, 80, 'Usuário');
+    }
+    if (patch.role !== undefined) {
+      updatePayload.role = patch.role === 'admin' ? 'admin' : 'operador';
+    }
+    if (patch.status !== undefined) {
+      updatePayload.status = patch.status === 'disabled' ? 'disabled' : 'active';
+    }
+    try {
+      await updateDoc(doc(db, 'members', uid), updatePayload);
+    } catch (err) {
+      handleFirestoreError(err, OperationType.UPDATE, `members/${uid}`);
+    }
+    if (auth.currentUser && uid === auth.currentUser.uid) {
+      await refreshMembershipState(auth.currentUser);
+    }
+  }
+
+  async function removeMember(uid) {
+    assertValidId(uid, 'uid');
+    const user = auth.currentUser;
+    if (!user) throw new Error('Usuário não autenticado.');
+    if (uid === user.uid) throw new Error('Você não pode excluir o próprio usuário.');
+    const batch = writeBatch(db);
+    batch.delete(doc(db, 'members', uid, 'private', 'info'));
+    batch.delete(doc(db, 'members', uid));
+    batch.update(doc(db, 'group_admin', 'roster'), {
+      memberUids: arrayRemove(uid),
+      updatedAt: serverTimestamp(),
+      updatedBy: user.uid,
+    });
+    try {
+      await batch.commit();
+    } catch (err) {
+      handleFirestoreError(err, OperationType.DELETE, `members/${uid}`);
+    }
+  }
+
+  function buildSettingsPayload(raw, ledgerKeys, uid) {
+    return {
+      bankMap: raw.bankMap && typeof raw.bankMap === 'object' ? raw.bankMap : {},
+      saldoInicial: raw.saldoInicial && typeof raw.saldoInicial === 'object' ? raw.saldoInicial : {},
+      catMap: raw.catMap && typeof raw.catMap === 'object' ? raw.catMap : {},
+      wiped: Boolean(raw.wiped),
+      ledgerKeys: ledgerKeys.slice(0, 2000),
+      updatedAt: serverTimestamp(),
+      updatedBy: uid,
+    };
+  }
+
+  const extractCfgData = (data) => ({
+    bankMap: data.bankMap || {},
+    saldoInicial: data.saldoInicial || {},
+    catMap: data.catMap || {},
+    wiped: Boolean(data.wiped),
+  });
+
+  const extractLedgerData = (data) => ({
+    add: Array.isArray(data.add) ? data.add : [],
+    edit: data.edit && typeof data.edit === 'object' ? data.edit : {},
+    del: Array.isArray(data.del) ? data.del : [],
+  });
+
+  const extractRemindersData = (data) => ({
+    v: typeof data.v === 'number' ? data.v : 7,
+    tarefas: Array.isArray(data.tarefas) ? data.tarefas : [],
+    feitos: data.feitos && typeof data.feitos === 'object' ? data.feitos : {},
+  });
+
+  function createDBC() {
+    return {
+      async get() {
+        const docs = [];
+        let ledgerKeys = [];
+        try {
+          const cfgSnap = await getDoc(doc(db, 'group_settings', 'main'));
+          if (cfgSnap.exists()) {
+            const raw = cfgSnap.data();
+            ledgerKeys = Array.isArray(raw.ledgerKeys)
+              ? raw.ledgerKeys.filter((k) => typeof k === 'string' && ID_REGEX.test(k))
+              : [];
+            cachedLedgerKeys = [...ledgerKeys];
+            const cfgOnly = extractCfgData(raw);
+            docs.push({ id: 'cfg', data: () => cfgOnly });
+          } else {
+            cachedLedgerKeys = [];
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, 'group_settings/main');
+        }
+        try {
+          const remSnap = await getDoc(doc(db, 'group_reminders', 'main'));
+          if (remSnap.exists()) {
+            const remData = extractRemindersData(remSnap.data());
+            docs.push({ id: 'lembretes', data: () => remData });
+          }
+        } catch (err) {
+          handleFirestoreError(err, OperationType.GET, 'group_reminders/main');
+        }
+        await Promise.all(
+          ledgerKeys.map(async (ledgerId) => {
+            try {
+              const lSnap = await getDoc(doc(db, 'group_ledgers', ledgerId));
+              if (lSnap.exists()) {
+                const lData = extractLedgerData(lSnap.data());
+                docs.push({ id: ledgerId, data: () => lData });
+              }
+            } catch (err) {
+              handleFirestoreError(err, OperationType.GET, `group_ledgers/${ledgerId}`);
+            }
+          }),
+        );
+        return { docs };
+      },
+
+      doc(docId) {
+        return {
+          async set(data) {
+            const uid = auth.currentUser?.uid;
+            if (!uid) throw new Error('Usuário não autenticado.');
+            if (docId === 'cfg') {
+              let keys = [...cachedLedgerKeys];
+              try {
+                const existingSnap = await getDoc(doc(db, 'group_settings', 'main'));
+                if (existingSnap.exists() && Array.isArray(existingSnap.data().ledgerKeys)) {
+                  keys = existingSnap.data().ledgerKeys.filter((k) => typeof k === 'string' && ID_REGEX.test(k));
+                }
+                cachedLedgerKeys = [...keys];
+                await setDoc(doc(db, 'group_settings', 'main'), buildSettingsPayload(data, keys, uid));
+              } catch (err) {
+                handleFirestoreError(err, OperationType.WRITE, 'group_settings/main');
+              }
+              return;
+            }
+            if (docId === 'lembretes') {
+              const payload = {
+                v: typeof data.v === 'number' ? data.v : 7,
+                tarefas: (Array.isArray(data.tarefas) ? data.tarefas : []).slice(0, 500),
+                feitos: data.feitos && typeof data.feitos === 'object' ? data.feitos : {},
+                updatedAt: serverTimestamp(),
+                updatedBy: uid,
+              };
+              try {
+                await setDoc(doc(db, 'group_reminders', 'main'), payload);
+              } catch (err) {
+                handleFirestoreError(err, OperationType.WRITE, 'group_reminders/main');
+              }
+              return;
+            }
+            assertValidId(docId, 'ledger');
+            const ledgerPayload = {
+              add: (Array.isArray(data.add) ? data.add : []).slice(0, 5000),
+              edit: data.edit && typeof data.edit === 'object' ? data.edit : {},
+              del: (Array.isArray(data.del) ? data.del.map(String) : []).slice(0, 5000),
+              updatedAt: serverTimestamp(),
+              updatedBy: uid,
+            };
+            try {
+              const settingsSnap = await getDoc(doc(db, 'group_settings', 'main'));
+              const batch = writeBatch(db);
+              batch.set(doc(db, 'group_ledgers', docId), ledgerPayload);
+              if (settingsSnap.exists()) {
+                batch.update(doc(db, 'group_settings', 'main'), {
+                  ledgerKeys: arrayUnion(docId),
+                  updatedAt: serverTimestamp(),
+                  updatedBy: uid,
+                });
+              } else {
+                batch.set(doc(db, 'group_settings', 'main'), buildSettingsPayload({}, [docId], uid));
+              }
+              await batch.commit();
+              if (!cachedLedgerKeys.includes(docId)) cachedLedgerKeys.push(docId);
+            } catch (err) {
+              handleFirestoreError(err, OperationType.WRITE, `group_ledgers/${docId}`);
+            }
+          },
+
+          async delete() {
+            const uid = auth.currentUser?.uid;
+            if (!uid) throw new Error('Usuário não autenticado.');
+            assertValidId(docId, 'ledger');
+            try {
+              const settingsSnap = await getDoc(doc(db, 'group_settings', 'main'));
+              const batch = writeBatch(db);
+              batch.delete(doc(db, 'group_ledgers', docId));
+              if (settingsSnap.exists()) {
+                batch.update(doc(db, 'group_settings', 'main'), {
+                  ledgerKeys: arrayRemove(docId),
+                  updatedAt: serverTimestamp(),
+                  updatedBy: uid,
+                });
+              }
+              await batch.commit();
+              cachedLedgerKeys = cachedLedgerKeys.filter((k) => k !== docId);
+            } catch (err) {
+              handleFirestoreError(err, OperationType.DELETE, `group_ledgers/${docId}`);
+            }
+          },
+        };
+      },
+    };
+  }
+
+  function subscribeShared(onUpdate) {
+    const ledgerUnsubs = new Map();
+    let disposed = false;
+
+    const syncLedgerListeners = (keys) => {
+      const wanted = new Set(keys.filter((k) => ID_REGEX.test(k)));
+      for (const [k, unsub] of ledgerUnsubs.entries()) {
+        if (!wanted.has(k)) {
+          unsub();
+          ledgerUnsubs.delete(k);
+          onUpdate({ type: 'ledger', id: k, exists: false, data: null });
+        }
+      }
+      for (const k of wanted) {
+        if (ledgerUnsubs.has(k)) continue;
+        const path = `group_ledgers/${k}`;
+        let initial = true;
+        const unsub = onSnapshot(
+          doc(db, 'group_ledgers', k),
+          (snap) => {
+            if (disposed || snap.metadata.hasPendingWrites) return;
+            if (initial) { initial = false; return; }
+            onUpdate({
+              type: 'ledger',
+              id: k,
+              exists: snap.exists(),
+              data: snap.exists() ? extractLedgerData(snap.data()) : null,
+            });
+          },
+          (err) => { handleFirestoreError(err, OperationType.GET, path); },
+        );
+        ledgerUnsubs.set(k, unsub);
+      }
+    };
+
+    let initialCfg = true;
+    const unsubSettings = onSnapshot(
+      doc(db, 'group_settings', 'main'),
+      (snap) => {
+        if (disposed) return;
+        if (snap.exists()) {
+          const raw = snap.data();
+          const keys = Array.isArray(raw.ledgerKeys)
+            ? raw.ledgerKeys.filter((k) => typeof k === 'string' && ID_REGEX.test(k))
+            : [];
+          cachedLedgerKeys = [...keys];
+          syncLedgerListeners(keys);
+          if (!snap.metadata.hasPendingWrites && !initialCfg) {
+            onUpdate({ type: 'cfg', id: 'cfg', exists: true, data: extractCfgData(raw) });
+          }
+        }
+        initialCfg = false;
+      },
+      (err) => { handleFirestoreError(err, OperationType.GET, 'group_settings/main'); },
+    );
+
+    let initialRem = true;
+    const unsubReminders = onSnapshot(
+      doc(db, 'group_reminders', 'main'),
+      (snap) => {
+        if (disposed || snap.metadata.hasPendingWrites) return;
+        if (initialRem) { initialRem = false; return; }
+        onUpdate({
+          type: 'lembretes',
+          id: 'lembretes',
+          exists: snap.exists(),
+          data: snap.exists() ? extractRemindersData(snap.data()) : null,
+        });
+      },
+      (err) => { handleFirestoreError(err, OperationType.GET, 'group_reminders/main'); },
+    );
+
+    return () => {
+      disposed = true;
+      unsubSettings();
+      unsubReminders();
+      for (const unsub of ledgerUnsubs.values()) unsub();
+      ledgerUnsubs.clear();
+    };
+  }
+
+  function onAuthChange(cb) {
+    authListeners.add(cb);
+    cb(currentSnapshot);
+    return () => { authListeners.delete(cb); };
+  }
+
+  window.FG_CLOUD = {
+    onAuthChange,
+    getAuthSnapshot: () => currentSnapshot,
+    refreshAuth: () => refreshMembershipState(auth.currentUser),
+    loginGoogle,
+    loginEmail,
+    registerEmail,
+    resendVerification,
+    reloadUser,
+    resetPassword,
+    changePassword,
+    logout,
+    getInvite,
+    acceptInvite,
+    createInvite,
+    listAdminData,
+    revokeInvite,
+    deleteInvite,
+    updateMember,
+    removeMember,
+    createDBC,
+    subscribeShared,
+  };
+  window.dispatchEvent(new Event('fg-cloud-ready'));
+} catch (err) {
+  console.error('Firebase init error:', err);
+  window.FG_CLOUD_ERROR = err instanceof Error ? err.message : String(err);
+  window.dispatchEvent(new Event('fg-cloud-error'));
+}
+</script>
 </head>
 <body>
 <header class="top"><button type="button" class="logo" data-act="users" aria-label="Usuários e perfis" data-ic="chart" data-s="22" data-w="2"></button><div><h1>Grupo Liv</h1><h1 class="pg"><span id="pgname"></span><span class="dot local" id="syncdot"></span><span id="synctxt" hidden></span></h1></div><div class="sp"></div><button class="ibtn bellb" data-act="bell" aria-label="Notificações" data-ic="bell" data-s="20"></button><button class="ibtn" data-act="tab" data-v="config" aria-label="Configurações" data-ic="gear" data-s="20"></button></header>
@@ -3320,7 +4255,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
   close();
   var f=sel.closest('.field'), lb=f&&f.querySelector('label'), title=(sel.getAttribute('aria-label')||(lb&&lb.textContent)||'Selecionar').trim();
   var opts=Array.prototype.slice.call(sel.options).filter(function(o){return !o.disabled;});
-  var bg=document.createElement('div'); bg.className='sheetbg'; bg.style.zIndex=95;
+  var bg=document.createElement('div'); bg.className='sheetbg'; bg.style.zIndex=sel.closest('.fu-bg')?400:95;
   var h='<div class="sheet"><div class="pkhead"><h3>'+esc(title)+'</h3><button type="button" class="pkx" aria-label="Fechar">×</button></div>';
   if(opts.length>10) h+='<input class="pksearch" type="search" placeholder="Buscar">';
   h+='<div class="pklist"></div></div>'; bg.innerHTML=h;
@@ -3543,7 +4478,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
     }
     if(s.accessState==='error'){
       const errTxt=friendlyErr(s.errorMessage||'Não foi possível conectar ao serviço de autenticação.');
-      r.innerHTML='<div class="fu-bg lock"><div class="fu-sh"><h3>Não foi possível iniciar</h3><p>'+ES(errTxt)+'</p><p><small>Verifique sua conexão com a internet e confira se o arquivo <b>firebase-client.js</b> está publicado e se <b>'+ES(location.hostname)+'</b> está em <i>Authentication &gt; Settings &gt; Authorized domains</i> no Firebase Console.</small></p><button type="button" class="fu-b pri full" data-fu="retry-init">Tentar novamente</button>'+(s.user?'<button type="button" class="fu-b" data-fu="logout">Sair</button>':'')+'</div></div>';
+      r.innerHTML='<div class="fu-bg lock"><div class="fu-sh"><h3>Não foi possível iniciar</h3><p>'+ES(errTxt)+'</p><p><small>Verifique sua conexão com a internet e confira se <b>'+ES(location.hostname)+'</b> está em <i>Authentication &gt; Settings &gt; Authorized domains</i> no Firebase Console.</small></p><button type="button" class="fu-b pri full" data-fu="retry-init">Tentar novamente</button>'+(s.user?'<button type="button" class="fu-b" data-fu="logout">Sair</button>':'')+'</div></div>';
       return;
     }
     if(s.accessState==='signed_out'){
@@ -3577,12 +4512,12 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
     let body='';
     if(U.view==='invite'){
       const invCard=U.lastInviteLink?shareBlock(U.lastInviteLink.link,U.lastInviteLink.name,ROLES[U.lastInviteLink.role]):'';
-      body='<h4>Convidar usuário por link</h4><p>O link funciona apenas uma vez. O convidado poderá entrar com Google ou criar e-mail e senha.</p><label>Nome do usuário</label><input id="fu-in-n" autocomplete="off" placeholder="Ex: João Silva"><label>E-mail do convidado (opcional)</label><input id="fu-in-e" type="email" autocomplete="off" placeholder="Se vazio, quem receber o link pode usar"><label>Perfil de acesso</label><select id="fu-in-r"><option value="operador" selected>Operador (somente leitura e exportar)</option><option value="admin">Administrador (acesso total)</option></select><div class="fu-err">'+ES(U.err)+'</div><button type="button" class="fu-b pri" data-fu="create-inv"'+(U.busy?' disabled':'')+'>'+(U.busy?'Gerando link…':'Gerar link de convite')+'</button><button type="button" class="fu-b" data-fu="cancel">Voltar</button>'+invCard;
+      body='<h4>Convidar usuário por link</h4><p>O link funciona apenas uma vez. O convidado poderá entrar com Google ou criar e-mail e senha.</p><label>Nome do usuário</label><input id="fu-in-n" autocomplete="off" placeholder="Ex: João Silva"><label>E-mail do convidado (opcional)</label><input id="fu-in-e" type="email" autocomplete="off" placeholder="Se vazio, quem receber o link pode usar"><label>Perfil de acesso</label><select id="fu-in-r" aria-label="Perfil de acesso"><option value="operador" selected>Operador (somente leitura e exportar)</option><option value="admin">Administrador (acesso total)</option></select><div class="fu-err">'+ES(U.err)+'</div><button type="button" class="fu-b pri" data-fu="create-inv"'+(U.busy?' disabled':'')+'>'+(U.busy?'Gerando link…':'Gerar link de convite')+'</button><button type="button" class="fu-b" data-fu="cancel">Voltar</button>'+invCard;
     }else if(U.view==='editm'){
       const target=U.adminData.members.find(x=>x.uid===U.editUid);
       if(!target){ U.view='home'; return draw(); }
       const isSelf=m.uid===target.uid;
-      body='<h4>Editar usuário</h4><label>Nome</label><input id="fu-em-n" autocomplete="off" value="'+ES(target.displayName)+'">'+(target.email?'<p><small>E-mail: '+ES(target.email)+'</small></p>':'')+'<label>Perfil</label><select id="fu-em-r"'+(isSelf?' disabled':'')+'><option value="admin"'+(target.role==='admin'?' selected':'')+'>Administrador (acesso total)</option><option value="operador"'+(target.role==='operador'?' selected':'')+'>Operador (somente leitura e exportar)</option></select><label>Status</label><select id="fu-em-s"'+(isSelf?' disabled':'')+'><option value="active"'+(target.status==='active'?' selected':'')+'>Ativo</option><option value="disabled"'+(target.status==='disabled'?' selected':'')+'>Desativado</option></select><div class="fu-err">'+ES(U.err)+'</div><button type="button" class="fu-b pri" data-fu="savem" data-id="'+ES(target.uid)+'"'+(U.busy?' disabled':'')+'>Salvar</button><button type="button" class="fu-b" data-fu="cancel">Cancelar</button>'+(!isSelf?'<button type="button" class="fu-b dg" data-fu="delm" data-id="'+ES(target.uid)+'">Excluir</button>':'');
+      body='<h4>Editar usuário</h4><label>Nome</label><input id="fu-em-n" autocomplete="off" value="'+ES(target.displayName)+'">'+(target.email?'<p><small>E-mail: '+ES(target.email)+'</small></p>':'')+'<label>Perfil</label><select id="fu-em-r" aria-label="Perfil de acesso"'+(isSelf?' disabled':'')+'><option value="admin"'+(target.role==='admin'?' selected':'')+'>Administrador (acesso total)</option><option value="operador"'+(target.role==='operador'?' selected':'')+'>Operador (somente leitura e exportar)</option></select><label>Status</label><select id="fu-em-s" aria-label="Status"'+(isSelf?' disabled':'')+'><option value="active"'+(target.status==='active'?' selected':'')+'>Ativo</option><option value="disabled"'+(target.status==='disabled'?' selected':'')+'>Desativado</option></select><div class="fu-err">'+ES(U.err)+'</div><button type="button" class="fu-b pri" data-fu="savem" data-id="'+ES(target.uid)+'"'+(U.busy?' disabled':'')+'>Salvar</button><button type="button" class="fu-b" data-fu="cancel">Cancelar</button>'+(!isSelf?'<button type="button" class="fu-b dg" data-fu="delm" data-id="'+ES(target.uid)+'">Excluir</button>':'');
     }else if(U.view==='pw'){
       body='<h4>Alterar minha senha</h4><label>Senha atual</label><input id="fu-p0" type="password" autocomplete="current-password"><label>Nova senha (mín. 6 caracteres)</label><input id="fu-p" type="password" autocomplete="new-password"><div class="fu-err">'+ES(U.err)+'</div><button type="button" class="fu-b pri" data-fu="savepw"'+(U.busy?' disabled':'')+'>Salvar nova senha</button><button type="button" class="fu-b" data-fu="cancel">Cancelar</button>';
     }else{
@@ -3709,23 +4644,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
           applyUI();
         });
       }else{
-        const sc=document.createElement('script');
-        sc.src='firebase-client.js?v='+Date.now();
-        sc.onload=function(){
-          if(window.FG_CLOUD&&window.FG_CLOUD.onAuthChange){
-            window.FG_CLOUD.onAuthChange(handleAuthSnapshot);
-          }else{
-            clearInitWatchdog();
-            U.snap={ready:true,user:null,member:null,accessState:'error',errorMessage:'O módulo do Firebase não inicializou corretamente.'};
-            applyUI();
-          }
-        };
-        sc.onerror=function(){
-          clearInitWatchdog();
-          U.snap={ready:true,user:null,member:null,accessState:'error',errorMessage:'Não foi possível carregar o arquivo firebase-client.js. Verifique sua conexão e tente novamente.'};
-          applyUI();
-        };
-        document.head.appendChild(sc);
+        location.reload();
       }
       return;
     }
@@ -3815,7 +4734,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
     if(isRO()&&typeof S!=='undefined'&&S.tab==='lancar'){ S.tab='painel'; }
   }
 
-  let initWatchdog=null;
+  let initWatchdog=null, cloudBound=false;
   function clearInitWatchdog(){ if(initWatchdog){ clearTimeout(initWatchdog); initWatchdog=null; } }
   function armInitWatchdog(){
     clearInitWatchdog();
@@ -3824,7 +4743,9 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
       if(U.snap.accessState!=='loading') return;
       let reason='O Firebase demorou para responder. Verifique sua conexão ou se este domínio está autorizado no Firebase Console.';
       if(!window.FG_CLOUD){
-        reason='Não foi possível carregar o módulo de autenticação (firebase-client.js ausente ou bloqueado).';
+        reason=navigator.onLine===false
+          ?'Sem conexão com a internet para carregar o módulo de autenticação.'
+          :'Não foi possível conectar ao Firebase (gstatic.com bloqueado ou sem resposta).';
       }else if(navigator.onLine===false){
         reason='Sem conexão com a internet para verificar seu acesso.';
       }
@@ -3852,9 +4773,23 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
     applyUI();
   }
 
-  armInitWatchdog();
-  if(window.FG_CLOUD&&window.FG_CLOUD.onAuthChange){
+  function bindCloud(){
+    if(cloudBound||!window.FG_CLOUD||!window.FG_CLOUD.onAuthChange) return;
+    cloudBound=true;
     window.FG_CLOUD.onAuthChange(handleAuthSnapshot);
+  }
+
+  armInitWatchdog();
+  bindCloud();
+  window.addEventListener('fg-cloud-ready',bindCloud);
+  window.addEventListener('fg-cloud-error',()=>{
+    clearInitWatchdog();
+    U.snap={ready:true,user:null,member:null,accessState:'error',errorMessage:window.FG_CLOUD_ERROR||'Não foi possível carregar o módulo de autenticação do Firebase.'};
+    applyUI();
+  });
+  if(window.FG_CLOUD_ERROR){
+    clearInitWatchdog();
+    U.snap={ready:true,user:null,member:null,accessState:'error',errorMessage:window.FG_CLOUD_ERROR};
   }
   window.addEventListener('online',()=>{
     if(window.FG_CLOUD&&window.FG_CLOUD.refreshAuth){

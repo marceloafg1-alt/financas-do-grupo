@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "npm run build && node server.js",
     "start": "npm run build && node server.js",
-    "build": "node scripts/build-firebase.mjs && tsc --noEmit",
+    "build": "tsc --noEmit && node --check server.js",
     "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {
