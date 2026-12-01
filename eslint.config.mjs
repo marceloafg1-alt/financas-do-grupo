@@ -7,7 +7,7 @@ export default [
     ignores: ['dist/**/*', 'node_modules/**/*', 'firebase-client.js']
   },
   {
-    files: ['server.js', 'src/**/*.js'],
+    files: ['server.js', 'src/**/*.js', 'scripts/**/*.mjs'],
     ...js.configs.recommended,
     languageOptions: {
       ecmaVersion: 2022,

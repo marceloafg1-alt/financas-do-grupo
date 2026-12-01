@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "npm run build && node server.js",
     "start": "npm run build && node server.js",
-    "build": "esbuild src/firebase-client.ts --bundle --minify --format=iife --outfile=firebase-client.js && tsc --noEmit",
+    "build": "node scripts/build-firebase.mjs && tsc --noEmit",
     "lint": "eslint . && tsc --noEmit"
   },
   "dependencies": {

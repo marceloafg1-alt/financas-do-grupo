@@ -9,7 +9,7 @@ const app = express();
 const PORT = parseInt(process.env.PORT || '3000', 10);
 const HOST = '0.0.0.0';
 
-const BLOCKED_PREFIXES = ['/src', '/node_modules', '/.git', '/.aistudio'];
+const BLOCKED_PREFIXES = ['/src', '/scripts', '/node_modules', '/.git', '/.aistudio'];
 const BLOCKED_FILES = new Set([
   '/server.js',
   '/package.json',
