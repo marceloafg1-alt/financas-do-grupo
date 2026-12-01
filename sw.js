@@ -1,5 +1,5 @@
 /* Finanças do Grupo: funciona sem internet depois da primeira visita */
-const V='fg-v11';
+const V='fg-v12';
 const ARQ=['./','./index.html','./firebase-client.js','./manifest-v2.webmanifest','./logo/icon-192.png','./logo/icon-512.png','./logo/icon.svg','./logo/apple-touch-icon.png'];
 self.addEventListener('install',e=>{ e.waitUntil(caches.open(V).then(c=>c.addAll(ARQ)).then(()=>self.skipWaiting())); });
 self.addEventListener('activate',e=>{ e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==V).map(k=>caches.delete(k)))).then(()=>self.clients.claim())); });

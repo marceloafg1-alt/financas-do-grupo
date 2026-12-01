@@ -3463,6 +3463,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
     if(raw.indexOf('auth/invalid-email')>=0) return 'Informe um endereço de e-mail válido.';
     if(raw.indexOf('auth/popup-closed-by-user')>=0) return 'Login com Google cancelado.';
     if(raw.indexOf('auth/popup-blocked')>=0) return 'O navegador bloqueou a janela do Google. Permita pop-ups e tente novamente.';
+    if(raw.indexOf('auth/unauthorized-domain')>=0) return 'Domínio não autorizado ('+location.hostname+'). Adicione este domínio no Firebase Console em Authentication > Settings > Authorized domains.';
     if(raw.indexOf('auth/too-many-requests')>=0) return 'Muitas tentativas seguidas. Aguarde alguns minutos.';
     if(raw.indexOf('auth/requires-recent-login')>=0) return 'Por segurança, entre novamente antes de alterar sua senha.';
     if(raw.indexOf('Missing or insufficient permissions')>=0||raw.indexOf('PERMISSION_DENIED')>=0) return 'Sem permissão para esta operação. Verifique se você recebeu um link de convite válido.';
@@ -3538,6 +3539,11 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
     const r=root(), s=U.snap, invId=getStoredInvite();
     if(s.accessState==='loading'){
       r.innerHTML='<div class="fu-bg lock"><div class="fu-sh"><h3>Grupo Liv</h3><p>Verificando acesso seguro…</p></div></div>';
+      return;
+    }
+    if(s.accessState==='error'){
+      const errTxt=friendlyErr(s.errorMessage||'Não foi possível conectar ao serviço de autenticação.');
+      r.innerHTML='<div class="fu-bg lock"><div class="fu-sh"><h3>Não foi possível iniciar</h3><p>'+ES(errTxt)+'</p><p><small>Verifique sua conexão com a internet e confira se o arquivo <b>firebase-client.js</b> está publicado e se <b>'+ES(location.hostname)+'</b> está em <i>Authentication &gt; Settings &gt; Authorized domains</i> no Firebase Console.</small></p><button type="button" class="fu-b pri full" data-fu="retry-init">Tentar novamente</button>'+(s.user?'<button type="button" class="fu-b" data-fu="logout">Sair</button>':'')+'</div></div>';
       return;
     }
     if(s.accessState==='signed_out'){
@@ -3691,6 +3697,38 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
       setStoredInvite(inv);
       return tryClaimStoredInvite();
     }
+    if(a==='retry-init'){
+      U.err='';
+      U.snap={ready:false,user:null,member:null,accessState:'loading'};
+      armInitWatchdog();
+      draw();
+      if(window.FG_CLOUD&&window.FG_CLOUD.refreshAuth){
+        window.FG_CLOUD.refreshAuth().catch(e=>{
+          clearInitWatchdog();
+          U.snap={ready:true,user:null,member:null,accessState:'error',errorMessage:e&&e.message?e.message:String(e)};
+          applyUI();
+        });
+      }else{
+        const sc=document.createElement('script');
+        sc.src='firebase-client.js?v='+Date.now();
+        sc.onload=function(){
+          if(window.FG_CLOUD&&window.FG_CLOUD.onAuthChange){
+            window.FG_CLOUD.onAuthChange(handleAuthSnapshot);
+          }else{
+            clearInitWatchdog();
+            U.snap={ready:true,user:null,member:null,accessState:'error',errorMessage:'O módulo do Firebase não inicializou corretamente.'};
+            applyUI();
+          }
+        };
+        sc.onerror=function(){
+          clearInitWatchdog();
+          U.snap={ready:true,user:null,member:null,accessState:'error',errorMessage:'Não foi possível carregar o arquivo firebase-client.js. Verifique sua conexão e tente novamente.'};
+          applyUI();
+        };
+        document.head.appendChild(sc);
+      }
+      return;
+    }
     if(a==='logout'){ return clearAndLogout(); }
 
     if(locked()) return;
@@ -3777,7 +3815,26 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
     if(isRO()&&typeof S!=='undefined'&&S.tab==='lancar'){ S.tab='painel'; }
   }
 
+  let initWatchdog=null;
+  function clearInitWatchdog(){ if(initWatchdog){ clearTimeout(initWatchdog); initWatchdog=null; } }
+  function armInitWatchdog(){
+    clearInitWatchdog();
+    initWatchdog=setTimeout(()=>{
+      initWatchdog=null;
+      if(U.snap.accessState!=='loading') return;
+      let reason='O Firebase demorou para responder. Verifique sua conexão ou se este domínio está autorizado no Firebase Console.';
+      if(!window.FG_CLOUD){
+        reason='Não foi possível carregar o módulo de autenticação (firebase-client.js ausente ou bloqueado).';
+      }else if(navigator.onLine===false){
+        reason='Sem conexão com a internet para verificar seu acesso.';
+      }
+      U.snap={ready:true,user:U.snap.user,member:null,accessState:'error',errorMessage:reason};
+      applyUI();
+    },8000);
+  }
+
   function handleAuthSnapshot(snap){
+    if(snap&&snap.accessState!=='loading') clearInitWatchdog();
     U.snap=snap;
     if(snap.accessState==='no_membership'&&getStoredInvite()&&!U.claimingInvite){
       tryClaimStoredInvite();
@@ -3795,6 +3852,7 @@ if('serviceWorker' in navigator&&/^https?:$/.test(location.protocol)) window.add
     applyUI();
   }
 
+  armInitWatchdog();
   if(window.FG_CLOUD&&window.FG_CLOUD.onAuthChange){
     window.FG_CLOUD.onAuthChange(handleAuthSnapshot);
   }

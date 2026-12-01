@@ -106,7 +106,9 @@ export interface AuthSnapshot {
     | 'unverified_email'
     | 'no_membership'
     | 'disabled'
-    | 'active';
+    | 'active'
+    | 'error';
+  errorMessage?: string;
 }
 
 const app = initializeApp(firebaseConfig);
@@ -364,7 +366,12 @@ async function refreshMembershipState(user: User | null): Promise<AuthSnapshot> 
     return snap;
   }
 
-  const member = await ensureBootstrappedMember(user);
+  const member = await Promise.race([
+    ensureBootstrappedMember(user),
+    new Promise<never>((_, reject) =>
+      setTimeout(() => reject(new Error('Tempo esgotado ao verificar permissões no Firebase.')), 8000),
+    ),
+  ]);
   if (!member) {
     const snap: AuthSnapshot = {
       ready: true,
@@ -397,11 +404,31 @@ async function refreshMembershipState(user: User | null): Promise<AuthSnapshot> 
   return snap;
 }
 
-onAuthStateChanged(auth, (user) => {
-  void refreshMembershipState(user).catch((err) => {
-    console.error('Failed to refresh membership state:', err);
-  });
-});
+onAuthStateChanged(
+  auth,
+  (user) => {
+    void refreshMembershipState(user).catch((err) => {
+      console.error('Failed to refresh membership state:', err);
+      emitAuth({
+        ready: true,
+        user: serializeUser(user),
+        member: null,
+        accessState: 'error',
+        errorMessage: err instanceof Error ? err.message : String(err),
+      });
+    });
+  },
+  (err) => {
+    console.error('Firebase Auth error:', err);
+    emitAuth({
+      ready: true,
+      user: null,
+      member: null,
+      accessState: 'error',
+      errorMessage: err instanceof Error ? err.message : String(err),
+    });
+  },
+);
 
 export async function loginGoogle(): Promise<AuthSnapshot> {
   const provider = new GoogleAuthProvider();
